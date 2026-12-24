@@ -236,13 +236,13 @@ public class MainActivity extends Activity {
         commands.addView(commandHeader, full());
         gap(commands, 12);
 
-        addCommandRow(commands, "OPEN YOUTUBE", "Open WhatsApp");
+        addCommandRow(commands, "HEY NIDA, OPEN YOUTUBE", "HEY NIDA, OPEN WHATSAPP");
         gap(commands, 8);
-        addCommandRow(commands, "VOLUME UP", "Go back");
+        addCommandRow(commands, "HEY NIDA, VOLUME UP", "HEY NIDA, GO BACK");
         gap(commands, 8);
-        addCommandRow(commands, "SCROLL DOWN", "Open Settings");
+        addCommandRow(commands, "HEY NIDA, SCROLL DOWN", "HEY NIDA, OPEN SETTINGS");
         gap(commands, 8);
-        addCommandRow(commands, "SET VOLUME 40%", "Show recent apps");
+        addCommandRow(commands, "HEY NIDA, SET VOLUME 40%", "HEY NIDA, RECENT APPS");
         page.addView(commands, full());
 
         gap(page, 15);
@@ -496,7 +496,7 @@ public class MainActivity extends Activity {
                 startButton.setText("Enable floating assistant");
                 startButton.setBackground(rounded(
                         new int[]{0xFF4B9CFF, 0xFF2459C8}, 0x887FB8FF, 16));
-                if (heroOrb != null) heroOrb.setState(NidaOrbView.ERROR);
+                if (heroOrb != null) heroOrb.setState(NidaOrbView.READY);
             }
         }
 
