@@ -116,7 +116,7 @@ public class NidaOrbView extends View {
 
         float cx = getWidth() * 0.5f;
         float cy = getHeight() * 0.5f;
-        float voice = state == LISTENING ? smoothedAudio : 0f;
+        float voice = smoothedAudio;
         float radius = size * (0.305f + voice * 0.012f);
         int color = accent();
 
