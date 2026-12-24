@@ -20,7 +20,7 @@ public final class NidaIntentParser {
             plan.add(new NidaIntent(NidaIntent.Type.REPEAT_LAST));
             return plan;
         }
-        if (text.equals("open it") || text.equals("launch it") || text.equals("go back to it")) {
+        if (text.equals("open it") || text.equals("open it again") || text.equals("launch it") || text.equals("go back to it")) {
             if (lastApp != null && !lastApp.isEmpty()) {
                 plan.add(new NidaIntent(NidaIntent.Type.OPEN_APP, lastApp));
             }

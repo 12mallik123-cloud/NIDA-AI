@@ -55,6 +55,8 @@ public class VoiceAssistantService extends Service {
     private static final int NOTIFICATION_ID = 4404;
     private static final int SAMPLE_RATE = 16000;
     private static volatile boolean running = false;
+    public static volatile float latestAudioLevel = 0f;
+    public static volatile int latestOrbState = NidaOrbView.READY;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
@@ -63,6 +65,8 @@ public class VoiceAssistantService extends Service {
     private NidaOrbView orb;
 
     private Model model;
+    private volatile NidaWakeWordDetector wakeWordDetector;
+    private Thread wakeWordInitThread;
     private Recognizer recognizer;
     private volatile AudioRecord audioRecord;
     private volatile boolean audioLoopRunning = false;
@@ -156,6 +160,8 @@ public class VoiceAssistantService extends Service {
             updateNotification("Loading offline English voice model…");
         }
 
+        latestAudioLevel = 0f;
+        latestOrbState = NidaOrbView.WORKING;
         loadOfflineModel();
         return START_NOT_STICKY;
     }
@@ -193,7 +199,7 @@ public class VoiceAssistantService extends Service {
             String[] assets = getAssets().list("model-en-us");
             if (assets == null || assets.length == 0) {
                 modelLoading = false;
-                reportError("Offline speech model is missing from this APK. Reinstall the full NIDA 0.5.0 build.");
+                reportError("Offline speech model is missing from this APK. Reinstall the full NIDA 0.6.0 build.");
                 return;
             }
 
@@ -240,6 +246,7 @@ public class VoiceAssistantService extends Service {
             recognizer.setMaxAlternatives(5);
             recognizer.setWords(false);
             recognizer.setPartialWords(false);
+            loadWakeWordDetector();
             startAudioCapture();
         } catch (IOException | RuntimeException error) {
             closeRecognizer();
@@ -316,6 +323,21 @@ public class VoiceAssistantService extends Service {
                             }
                             float rms = (float) Math.sqrt(energy / count);
                             float visualLevel = Math.min(1.0f, rms * 7.5f);
+                            latestAudioLevel = visualLevel;
+                            NidaWakeWordDetector detector = wakeWordDetector;
+                            if (detector != null) {
+                                try {
+                                    String detectedKeyword = detector.accept(pcm, count);
+                                    if (detectedKeyword != null && !detectedKeyword.trim().isEmpty()) {
+                                        handler.post(() -> handleKwsWake(detectedKeyword));
+                                    }
+                                } catch (Throwable wakeError) {
+                                    wakeWordDetector = null;
+                                    try { detector.close(); } catch (Exception ignored) { }
+                                    saveDiagnostic("Wake-word model stopped; Vosk phrase detection remains active. "
+                                            + wakeError.getClass().getSimpleName());
+                                }
+                            }
                             handler.post(() -> {
                                 if (active && orb != null) orb.setAudioLevel(visualLevel);
                             });
@@ -382,6 +404,52 @@ public class VoiceAssistantService extends Service {
             audioLoopRunning = false;
             reportError("Android denied microphone capture: "
                     + error.getClass().getSimpleName() + " — " + error.getMessage());
+        }
+    }
+
+    private void loadWakeWordDetector() {
+        if (wakeWordDetector != null || wakeWordInitThread != null) return;
+        wakeWordInitThread = new Thread(() -> {
+            NidaWakeWordDetector detector = null;
+            try {
+                detector = new NidaWakeWordDetector(getApplicationContext());
+                if (active) {
+                    wakeWordDetector = detector;
+                    saveDiagnostic("Offline wake-word detector ready. Say Hey NIDA.");
+                    updateNotification("Local wake-word detection is ready.");
+                } else {
+                    detector.close();
+                }
+            } catch (Throwable error) {
+                if (detector != null) {
+                    try { detector.close(); } catch (Exception ignored) { }
+                }
+                saveDiagnostic("Wake-word model unavailable; using Vosk phrase detection. "
+                        + error.getClass().getSimpleName());
+            } finally {
+                wakeWordInitThread = null;
+            }
+        }, "NIDA-WakeWord-Init");
+        wakeWordInitThread.start();
+    }
+
+    private void handleKwsWake(String keyword) {
+        if (!active) return;
+        long now = SystemClock.elapsedRealtime();
+        if (wakeUntil > now || manualUntil > now) return;
+        wakeUntil = now + 12000L;
+        manualUntil = 0L;
+        setOrbState(NidaOrbView.LISTENING);
+        saveDiagnostic("Wake word detected offline: " + keyword
+                + "\\nSay your command now.");
+        updateNotification("NIDA heard its wake phrase. Say a command.");
+    }
+
+    private void closeWakeWordDetector() {
+        NidaWakeWordDetector detector = wakeWordDetector;
+        wakeWordDetector = null;
+        if (detector != null) {
+            try { detector.close(); } catch (Exception ignored) { }
         }
     }
 
@@ -516,6 +584,7 @@ public class VoiceAssistantService extends Service {
     }
 
     private void setOrbState(int state) {
+        latestOrbState = state;
         if (orb != null) orb.setState(state);
     }
 
@@ -779,6 +848,9 @@ public class VoiceAssistantService extends Service {
         manualUntil = 0L;
 
         stopVoskRecognition();
+        closeWakeWordDetector();
+        latestAudioLevel = 0f;
+        latestOrbState = NidaOrbView.READY;
         removeOrb();
         releaseWakeLock();
 
@@ -809,6 +881,9 @@ public class VoiceAssistantService extends Service {
         active = false;
         running = false;
         stopVoskRecognition();
+        closeWakeWordDetector();
+        latestAudioLevel = 0f;
+        latestOrbState = NidaOrbView.READY;
         removeOrb();
         releaseWakeLock();
 

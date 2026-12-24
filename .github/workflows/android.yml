@@ -14,7 +14,7 @@ jobs:
   build:
     name: Build debug APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - name: Checkout source
@@ -38,7 +38,10 @@ jobs:
         run: |
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Download offline English speech model
+      - name: Generate original NIDA vector identity
+        run: python3 tools/generate_logo.py
+
+      - name: Download Vosk offline English model
         run: |
           mkdir -p app/src/main/assets
           curl --fail --location --retry 5 --retry-delay 3 \
@@ -51,16 +54,61 @@ jobs:
           test -s app/src/main/assets/model-en-us/am/final.mdl
           test -s app/src/main/assets/model-en-us/conf/model.conf
 
-      - name: Run speech normalization tests
+      - name: Download sherpa-onnx English wake-word model
+        run: |
+          set -euo pipefail
+          MODEL_NAME="sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01"
+          MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/${MODEL_NAME}.tar.bz2"
+          mkdir -p /tmp/nida-kws app/src/main/assets/model-kws
+          curl --fail --location --retry 5 --retry-delay 3 "$MODEL_URL" -o /tmp/nida-kws.tar.bz2
+          tar -xjf /tmp/nida-kws.tar.bz2 -C /tmp/nida-kws
+          MODEL_DIR="/tmp/nida-kws/${MODEL_NAME}"
+          test -s "$MODEL_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.onnx"
+          test -s "$MODEL_DIR/decoder-epoch-12-avg-2-chunk-16-left-64.onnx"
+          test -s "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
+          cp "$MODEL_DIR/encoder-epoch-12-avg-2-chunk-16-left-64.onnx" app/src/main/assets/model-kws/
+          cp "$MODEL_DIR/decoder-epoch-12-avg-2-chunk-16-left-64.onnx" app/src/main/assets/model-kws/
+          cp "$MODEL_DIR/joiner-epoch-12-avg-2-chunk-16-left-64.onnx" app/src/main/assets/model-kws/
+          cp "$MODEL_DIR/tokens.txt" app/src/main/assets/model-kws/
+          cp "$MODEL_DIR/bpe.model" app/src/main/assets/model-kws/
+          printf '%s\n' \
+            "HEY NIDA @HEY_NIDA" \
+            "HI NIDA @HI_NIDA" \
+            "HEY NIDO @HEY_NIDO" \
+            "HI NIDO @HI_NIDO" \
+            "HEY NEED A @HEY_NEED_A" \
+            "OKAY NINA @OKAY_NINA" \
+            > /tmp/nida-kws/keywords_raw.txt
+          python3 -m pip install --disable-pip-version-check "sherpa-onnx==2.0.4"
+          sherpa-onnx-cli text2token \
+            --tokens "$MODEL_DIR/tokens.txt" \
+            --tokens-type bpe \
+            --bpe-model "$MODEL_DIR/bpe.model" \
+            /tmp/nida-kws/keywords_raw.txt \
+            app/src/main/assets/model-kws/keywords.txt
+          printf '%s\n' \
+            "Model: sherpa-onnx KWS Zipformer GigaSpeech 3.3M (2024-01-01)." \
+            "The model package README declares Apache License 2.0; upstream maintainer confirmed Apache 2.0 covers the model directory in sherpa-onnx issue #3802." \
+            "Upstream: https://github.com/k2-fsa/sherpa-onnx" \
+            "Model release: https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models" \
+            > app/src/main/assets/model-kws/THIRD_PARTY_NOTICES.txt
+          test -s app/src/main/assets/model-kws/keywords.txt
+
+      - name: Run speech and agent unit tests
         run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Build APK
         run: gradle --no-daemon clean :app:assembleDebug
 
+      - name: Verify APK contents
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NIDA-AI-debug-APK
+          name: NIDA-AI-v0.6.0-final
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

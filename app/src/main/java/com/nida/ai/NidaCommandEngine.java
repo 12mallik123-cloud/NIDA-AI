@@ -121,6 +121,15 @@ public final class NidaCommandEngine {
             case SCROLL_DOWN:
                 return access(context, "scroll_down", "Scrolling down.");
 
+            case SCREENSHOT:
+                return access(context, "screenshot", "Taking a screenshot.");
+
+            case LOCK_SCREEN:
+                return access(context, "lock", "Locking the screen.");
+
+            case POWER_MENU:
+                return access(context, "power", "Opening the power menu.");
+
             case TAP_TEXT:
                 return access(context, "tap:" + intent.value,
                         "Tapping " + intent.value + ".");

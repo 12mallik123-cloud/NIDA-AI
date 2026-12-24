@@ -147,7 +147,7 @@ public class NidaOrbView extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new RadialGradient(
                 cx - radius * 0.38f, cy - radius * 0.48f, radius * 1.85f,
-                new int[]{0xCCFFFFFF, 0xA45C92B7, 0xA025567A, 0xDD0C203A},
+                new int[]{0xE6FFFFFF, 0xB66FA9C5, 0xA75E79B7, 0xE90A1427},
                 new float[]{0f, 0.22f, 0.68f, 1f},
                 Shader.TileMode.CLAMP));
         canvas.drawCircle(cx, cy, radius, paint);
@@ -157,9 +157,9 @@ public class NidaOrbView extends View {
         canvas.save();
         canvas.rotate(rotation * 0.42f, cx, cy);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(dp(2.0f + voice * 3.2f));
+        paint.setStrokeWidth(dp(2.4f + voice * 4.0f));
         paint.setShader(new SweepGradient(cx, cy, RAINBOW, null));
-        paint.setAlpha(state == LISTENING ? (int) (150 + voice * 105) : 145);
+        paint.setAlpha(state == LISTENING ? (int) (175 + voice * 80) : 158);
         canvas.drawCircle(cx, cy, radius + dp(4f + voice * 3f), paint);
         paint.setShader(null);
         canvas.restore();
@@ -175,14 +175,14 @@ public class NidaOrbView extends View {
         paint.setShader(null);
 
         // Fluid inner glow that follows the microphone energy.
-        float waveRadius = radius * (0.82f + voice * 0.10f + pulse * 0.025f);
+        float waveRadius = radius * (0.84f + voice * 0.14f + pulse * 0.03f);
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new RadialGradient(
                 cx - radius * 0.23f + (float) Math.sin(rotation * Math.PI / 180) * radius * 0.06f,
                 cy - radius * 0.28f,
                 waveRadius,
-                new int[]{alpha(0xFFFFFFFF, 90), alpha(0xFF8EEBE4, 56),
-                        alpha(0xFF5AA6E8, 36), 0x00305B86},
+                new int[]{alpha(0xFFFFFFFF, 112), alpha(0xFF8EEBE4, 68),
+                        alpha(0xFFB99AFF, 48), 0x00305B86},
                 null, Shader.TileMode.CLAMP));
         canvas.drawCircle(cx, cy, radius * 0.98f, paint);
         paint.setShader(null);

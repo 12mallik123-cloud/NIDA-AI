@@ -70,6 +70,8 @@ public final class NidaSpeechGrammar {
             add(phrases, "open " + label);
             add(phrases, "launch " + label);
             add(phrases, "start " + label);
+            add(phrases, "take me to " + label);
+            add(phrases, "bring up " + label);
             add(phrases, "hey nida open " + label);
             add(phrases, "hi nido open " + label);
             addedApps++;
