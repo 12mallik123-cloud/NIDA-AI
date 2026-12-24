@@ -52,8 +52,10 @@ public final class NidaLanguageUnderstanding {
         // Volume and sound variants.
         text = replace(text, "turn up the volume|turn the sound up|raise the volume|increase the sound|make the audio louder|make sound louder|boost the volume",
                 "volume up");
-        text = replace(text, "turn down the volume|turn the sound down|lower the volume|decrease the sound|make the audio quieter|make sound quieter",
+        text = replace(text, "turn down the volume|turn the sound down|lower the volume|decrease the sound|make the audio quieter|make sound quieter|turn it down|turn that down|make it softer",
                 "volume down");
+        text = replace(text, "turn it up|turn that up|make it louder|boost sound",
+                "volume up");
         text = replace(text, "silence the phone|silence audio|turn audio off|turn the sound off|mute audio",
                 "mute");
         text = replace(text, "restore the sound|restore audio|turn audio on|turn the sound on|unmute audio",
@@ -80,6 +82,14 @@ public final class NidaLanguageUnderstanding {
                 "what time is it");
         text = replace(text, "what is today's date|tell me today's date|what day is it today",
                 "what is the date");
+
+        text = replace(text, "do the same thing|do the same|same thing again|repeat the previous action",
+                "repeat that");
+
+        // Timer language.
+        text = rewritePrefix(text, "remind me in ", "set timer for ");
+        text = rewritePrefix(text, "start a countdown for ", "set timer for ");
+        text = rewritePrefix(text, "countdown for ", "set timer for ");
 
         // Search phrasing. Only command prefixes are rewritten; the query itself stays intact.
         text = rewritePrefix(text, "look for ", "search for ");
