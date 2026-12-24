@@ -38,6 +38,19 @@ jobs:
         run: |
           sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
+      - name: Download offline English speech model
+        run: |
+          mkdir -p app/src/main/assets
+          curl --fail --location --retry 5 --retry-delay 3 \
+            https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip \
+            --output /tmp/vosk-model-small-en-us-0.15.zip
+          unzip -q /tmp/vosk-model-small-en-us-0.15.zip -d /tmp/nida-vosk-model
+          mkdir -p app/src/main/assets/model-en-us
+          cp -R /tmp/nida-vosk-model/vosk-model-small-en-us-0.15/. app/src/main/assets/model-en-us/
+          printf 'nida-vosk-small-en-us-0.15-v1\\n' > app/src/main/assets/model-en-us/uuid
+          test -s app/src/main/assets/model-en-us/am/final.mdl
+          test -s app/src/main/assets/model-en-us/conf/model.conf
+
       - name: Build APK
         run: gradle --no-daemon clean :app:assembleDebug
 
