@@ -232,7 +232,8 @@ public class VoiceAssistantService extends Service {
         closeRecognizer();
 
         try {
-            recognizer = new Recognizer(model, SAMPLE_RATE);
+            String speechGrammar = NidaSpeechGrammar.build(getApplicationContext());
+            recognizer = new Recognizer(model, SAMPLE_RATE, speechGrammar);
             // Ask Vosk for multiple plausible transcripts. The wake-word and
             // command parser can select a usable alternative instead of blindly
             // trusting the first spelling of "NIDA".
@@ -307,6 +308,18 @@ public class VoiceAssistantService extends Service {
                         int count = activeRecord.read(pcm, 0, pcm.length, AudioRecord.READ_BLOCKING);
 
                         if (count > 0) {
+                            // Use the same microphone samples to animate the orb.
+                            double energy = 0.0;
+                            for (int i = 0; i < count; i++) {
+                                double sample = pcm[i] / 32768.0;
+                                energy += sample * sample;
+                            }
+                            float rms = (float) Math.sqrt(energy / count);
+                            float visualLevel = Math.min(1.0f, rms * 7.5f);
+                            handler.post(() -> {
+                                if (active && orb != null) orb.setAudioLevel(visualLevel);
+                            });
+
                             boolean utteranceComplete = activeRecognizer.acceptWaveForm(pcm, count);
                             if (utteranceComplete) {
                                 String finalText = activeRecognizer.getResult();
@@ -358,7 +371,7 @@ public class VoiceAssistantService extends Service {
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                     .putString("model_status", "Offline English model ready; microphone capture active")
                     .apply();
-            saveDiagnostic("NIDA is listening locally. Say: Hey NIDA, open WhatsApp.");
+            saveDiagnostic("NIDA is listening locally with app-aware phrase bias. Say: Hey NIDA, open YouTube.");
             setOrbState(NidaOrbView.READY);
             updateNotification("Offline listening is ON. Say “Hey NIDA” + a command.");
         } catch (SecurityException | IllegalStateException error) {
