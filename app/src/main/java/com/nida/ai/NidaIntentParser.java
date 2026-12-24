@@ -105,17 +105,17 @@ public final class NidaIntentParser {
         if (contains(text, "volume down", "turn down volume", "decrease volume", "make it quieter", "quieter", "turn the volume down")) return new NidaIntent(NidaIntent.Type.VOLUME_DOWN);
 
         // Media transport controls. These use Android's standard media-key dispatch.
-        if (contains(text, "pause media", "pause music", "pause audio", "pause playback", "pause")) {
+        if (text.equals("pause") || contains(text, "pause media", "pause music", "pause audio", "pause playback")) {
             return new NidaIntent(NidaIntent.Type.MEDIA_PAUSE);
         }
-        if (contains(text, "play media", "play music", "resume media", "resume music",
-                "resume playback", "continue playback", "play")) {
+        if (text.equals("play") || contains(text, "play media", "play music", "resume media", "resume music",
+                "resume playback", "continue playback")) {
             return new NidaIntent(NidaIntent.Type.MEDIA_PLAY);
         }
-        if (contains(text, "next track", "next song", "skip track", "skip song", "next")) {
+        if (text.equals("next") || contains(text, "next track", "next song", "skip track", "skip song")) {
             return new NidaIntent(NidaIntent.Type.MEDIA_NEXT);
         }
-        if (contains(text, "previous track", "previous song", "last track", "previous")) {
+        if (text.equals("previous") || contains(text, "previous track", "previous song", "last track")) {
             return new NidaIntent(NidaIntent.Type.MEDIA_PREVIOUS);
         }
 
@@ -175,6 +175,13 @@ public final class NidaIntentParser {
                     : text.startsWith("google ") ? text.substring(7).trim()
                     : text.substring(8).trim();
             if (!q.isEmpty()) return new NidaIntent(NidaIntent.Type.SEARCH_WEB, q);
+        }
+
+        // "Play YouTube/Spotify" is commonly used to mean opening that app;
+        // reserve play/pause media intents for explicit playback wording.
+        if (text.startsWith("play ") && !text.equals("play media") && !text.equals("play music")) {
+            String target = text.substring(5).trim();
+            if (!target.isEmpty()) return new NidaIntent(NidaIntent.Type.OPEN_APP, alias(target));
         }
 
         // Open an app. Requiring an action verb prevents arbitrary sentences being treated as app names.
