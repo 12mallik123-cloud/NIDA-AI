@@ -24,7 +24,8 @@ public final class NidaSpeechGrammar {
 
         String[] wake = {
                 "hey nida", "hi nida", "hello nida", "hey nido", "hi nido",
-                "hey needa", "hey need a", "okay nida", "ok nida", "hey nina"
+                "hey needa", "hey need a", "okay nida", "ok nida", "hey nina",
+                "okay nina", "hi need a", "hey nido", "hey nida"
         };
         for (String phrase : wake) {
             add(phrases, phrase);
@@ -36,13 +37,21 @@ public final class NidaSpeechGrammar {
                 "open instagram", "open facebook", "open tiktok", "open settings",
                 "open camera", "open gallery", "open calculator",
                 "volume up", "volume down", "turn the volume up", "turn the volume down",
-                "mute", "unmute", "set volume to forty percent",
+                "mute", "unmute", "set volume to forty percent", "volume to fifty percent",
+                "set volume to thirty percent", "set volume to twenty percent",
+                "set volume to sixty percent", "set volume to eighty percent",
+                "set volume to one hundred percent",
                 "go back", "go home", "show recent apps", "show notifications",
                 "open quick settings", "scroll down", "scroll up",
                 "read this screen", "read the screen", "what is on my screen",
+                "take a screenshot", "take screenshot", "capture screenshot",
+                "lock my phone", "lock the phone", "lock screen",
+                "show power menu", "open power menu",
                 "tap search", "tap back", "type [unk]", "search for [unk]",
                 "search youtube for [unk]", "set alarm for seven am",
-                "set timer for ten minutes", "what time is it", "what is the date",
+                "set timer for ten minutes", "set timer for five minutes",
+                "set timer for fifteen minutes", "set a timer for one minute",
+                "what time is it", "what is the date",
                 "what is my battery level", "help", "repeat that", "stop listening"
         };
 
