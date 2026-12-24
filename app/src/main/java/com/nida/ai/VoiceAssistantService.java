@@ -578,7 +578,7 @@ public class VoiceAssistantService extends Service {
 
     private void armManualCommand() {
         if (!active) return;
-        if (model == null || speechService == null) {
+        if (model == null || !audioLoopRunning) {
             updateNotification("Offline voice engine is still loading…");
             speak("NIDA is still loading.");
             return;
