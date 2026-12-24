@@ -145,4 +145,13 @@ public class NidaIntentParserTest {
         assertEquals(-1, NidaIntentParser.parseSpokenNumber("a purple elephant"));
     }
 
+    @Test
+    public void understandsSpokenWordAlarmHour() {
+        List<NidaIntent> plan = NidaIntentParser.parse("set an alarm for seven am", "");
+        assertEquals(1, plan.size());
+        assertEquals(NidaIntent.Type.SET_ALARM, plan.get(0).type);
+        assertEquals(7, plan.get(0).hour);
+        assertEquals(0, plan.get(0).minute);
+    }
+
 }
