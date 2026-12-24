@@ -220,7 +220,7 @@ public class VoiceAssistantService extends Service {
             String[] assets = getAssets().list("model-en-us");
             if (assets == null || assets.length == 0) {
                 modelLoading = false;
-                reportError("Offline speech model is missing from this APK. Reinstall the full NIDA 0.6.0 build.");
+                reportError("Offline speech model is missing from this APK. Reinstall the full NIDA 0.7.0 build.");
                 return;
             }
 
