@@ -300,13 +300,51 @@ public class VoiceAssistantService extends Service {
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
-            reportError("Microphone permission is off. Enable it in NIDA App info.");
+            reportError("NIDA microphone permission is missing. Grant 'Allow only while using the app' in NIDA App info.");
             return;
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            reportError("No speech recognition service is installed or enabled on this phone.");
+            reportError("No Android speech-recognition provider is installed or enabled.");
             return;
         }
+
+        listening = true;
+        setOrbState(NidaOrbView.WORKING);
+        updateNotification("Checking microphone access…");
+        saveDiagnostic("Checking NIDA microphone access before starting speech recognition.");
+
+        if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
+        listenTimeout = () -> {
+            if (listening) {
+                listening = false;
+                cancelRecognizerOnly();
+                reportError("Microphone check or speech recognition timed out. Tap NIDA and retry.");
+            }
+        };
+        handler.postDelayed(listenTimeout, 22000L);
+
+        // First test RECORD_AUDIO directly from this microphone foreground service.
+        // This separates NIDA's permission from a third-party recognition-provider error.
+        new Thread(() -> {
+            String probe = NidaMicrophoneProbe.captureTest(getApplicationContext());
+            handler.post(() -> {
+                if (!active || !listening) return;
+
+                if (!probe.startsWith("NIDA_MIC_OK:")) {
+                    listening = false;
+                    if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
+                    reportError(probe);
+                    return;
+                }
+
+                saveDiagnostic(probe + "\\n" + NidaSpeechProvider.diagnostic(this));
+                startSpeechRecognition();
+            });
+        }, "NIDA-Microphone-Probe").start();
+    }
+
+    private void startSpeechRecognition() {
+        if (!active || !listening) return;
 
         try {
             destroyRecognizer();
@@ -315,7 +353,7 @@ public class VoiceAssistantService extends Service {
                 @Override public void onReadyForSpeech(Bundle params) {
                     setOrbState(NidaOrbView.LISTENING);
                     updateNotification("Listening — speak your command now.");
-                    saveDiagnostic("Listening. Speak clearly in English.");
+                    saveDiagnostic("NIDA microphone test passed. Listening in English now.");
                 }
 
                 @Override public void onBeginningOfSpeech() {
@@ -372,24 +410,14 @@ public class VoiceAssistantService extends Service {
             request.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L);
             request.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
 
-            listening = true;
             setOrbState(NidaOrbView.LISTENING);
-            updateNotification("Opening microphone…");
+            updateNotification("Microphone ready — listening now.");
             recognizer.startListening(request);
-
-            if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
-            listenTimeout = () -> {
-                if (listening) {
-                    listening = false;
-                    cancelRecognizerOnly();
-                    reportError("Listening timed out. Tap the bubble to try again.");
-                }
-            };
-            handler.postDelayed(listenTimeout, 18000L);
         } catch (Exception error) {
             listening = false;
             destroyRecognizer();
-            reportError("Speech could not start: " + error.getClass().getSimpleName());
+            reportError("Speech could not start: " + error.getClass().getSimpleName()
+                    + ". " + NidaSpeechProvider.diagnostic(this));
         }
     }
 
@@ -397,7 +425,8 @@ public class VoiceAssistantService extends Service {
         switch (error) {
             case SpeechRecognizer.ERROR_AUDIO: return "Microphone input error. Check microphone access.";
             case SpeechRecognizer.ERROR_CLIENT: return "Speech service stopped. Tap the bubble and retry.";
-            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "Microphone permission was denied.";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
+                return speechProviderPermissionError();
             case SpeechRecognizer.ERROR_NETWORK: return "Speech service network error. Check your internet connection.";
             case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: return "Speech service timed out. Try again.";
             case SpeechRecognizer.ERROR_NO_MATCH: return "I couldn't understand that. Speak a little slower.";
@@ -406,6 +435,21 @@ public class VoiceAssistantService extends Service {
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "I didn't hear anything. Tap the bubble and try again.";
             default: return "Speech recognition error " + error + ". Tap to retry.";
         }
+    }
+
+    private String speechProviderPermissionError() {
+        String provider = NidaSpeechProvider.displayName(this);
+        boolean providerMic = NidaSpeechProvider.hasMicrophonePermission(this);
+        String providerDetail = NidaSpeechProvider.diagnostic(this);
+        if (!providerMic) {
+            return "NIDA's direct microphone test passed, but the speech provider (" + provider
+                    + ") reports no microphone permission. Open NIDA → Speech provider settings, "
+                    + "then allow Microphone for that provider. 'While using the app' is sufficient. "
+                    + providerDetail;
+        }
+        return "NIDA's direct microphone test passed, but Android's speech provider returned "
+                + "permission error 9. Check the phone-wide Microphone access switch and the "
+                + "speech provider app permission. " + providerDetail;
     }
 
     private void processCommand(String recognized) {
