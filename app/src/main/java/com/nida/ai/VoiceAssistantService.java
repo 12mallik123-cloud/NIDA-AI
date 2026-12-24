@@ -12,6 +12,9 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -29,8 +32,6 @@ import android.view.WindowManager;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
-import org.vosk.android.RecognitionListener;
-import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
 
 import java.io.IOException;
@@ -43,7 +44,7 @@ import java.util.Locale;
  * is visible. Android keeps a persistent notification while Vosk listens.
  * No audio is sent to an online speech-recognition provider.
  */
-public class VoiceAssistantService extends Service implements RecognitionListener {
+public class VoiceAssistantService extends Service {
     public static final String ACTION_START = "com.nida.ai.action.START";
     public static final String ACTION_STOP = "com.nida.ai.action.STOP";
     public static final String ACTION_TALK = "com.nida.ai.action.TALK";
@@ -62,7 +63,9 @@ public class VoiceAssistantService extends Service implements RecognitionListene
 
     private Model model;
     private Recognizer recognizer;
-    private SpeechService speechService;
+    private volatile AudioRecord audioRecord;
+    private volatile boolean audioLoopRunning = false;
+    private Thread audioThread;
     private TextToSpeech textToSpeech;
     private PowerManager.WakeLock wakeLock;
 
@@ -224,29 +227,184 @@ public class VoiceAssistantService extends Service implements RecognitionListene
 
     private void startVoskRecognition() {
         if (!active || model == null) return;
-        stopVoskRecognition();
+        stopAudioCapture();
+        closeRecognizer();
 
         try {
             recognizer = new Recognizer(model, SAMPLE_RATE);
             recognizer.setWords(false);
             recognizer.setPartialWords(false);
+            startAudioCapture();
+        } catch (IOException | RuntimeException error) {
+            closeRecognizer();
+            reportError("Could not initialize local speech recognition: "
+                    + error.getClass().getSimpleName() + " — " + error.getMessage());
+        }
+    }
 
-            speechService = new SpeechService(recognizer, (float) SAMPLE_RATE);
-            boolean started = speechService.startListening(this);
-            if (!started) {
-                throw new IOException("Vosk microphone listener did not start.");
+    /**
+     * Capture PCM directly from Android's microphone and feed it to Vosk.
+     * This avoids Android SpeechRecognizer and its separate cloud-provider permission path.
+     */
+    private void startAudioCapture() {
+        if (!active || recognizer == null || audioLoopRunning) return;
+
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            reportError("NIDA microphone permission is missing. Allow it while using the app.");
+            return;
+        }
+
+        int minimum = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT);
+        if (minimum <= 0) {
+            reportError("Android could not create a 16 kHz microphone input buffer: " + minimum);
+            return;
+        }
+
+        int bufferBytes = Math.max(minimum * 2, SAMPLE_RATE * 2);
+        AudioRecord record = null;
+
+        try {
+            record = new AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferBytes);
+
+            if (record.getState() != AudioRecord.STATE_INITIALIZED) {
+                record.release();
+                reportError("Android could not initialize the microphone. Check Microphone access and close other recording apps.");
+                return;
             }
 
+            record.startRecording();
+            if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                record.release();
+                reportError("Android did not start microphone capture. Check phone-wide Microphone access.");
+                return;
+            }
+
+            audioRecord = record;
+            audioLoopRunning = true;
+            final AudioRecord activeRecord = record;
+            final Recognizer activeRecognizer = recognizer;
+            final int sampleCount = Math.max(1024, bufferBytes / 2);
+
+            audioThread = new Thread(() -> {
+                short[] pcm = new short[sampleCount];
+                String lastPartial = "";
+
+                try {
+                    while (audioLoopRunning && active && !Thread.currentThread().isInterrupted()) {
+                        int count = activeRecord.read(pcm, 0, pcm.length, AudioRecord.READ_BLOCKING);
+
+                        if (count > 0) {
+                            boolean utteranceComplete = activeRecognizer.acceptWaveForm(pcm, count);
+                            if (utteranceComplete) {
+                                String finalText = activeRecognizer.getResult();
+                                if (finalText != null && !finalText.trim().isEmpty()) {
+                                    handler.post(() -> {
+                                        if (active) handleVoskResult(finalText);
+                                    });
+                                }
+                                lastPartial = "";
+                            } else {
+                                String partial = activeRecognizer.getPartialResult();
+                                if (partial != null && !partial.equals(lastPartial)) {
+                                    lastPartial = partial;
+                                    final String partialCopy = partial;
+                                    handler.post(() -> {
+                                        if (active) handleVoskPartial(partialCopy);
+                                    });
+                                }
+                            }
+                        } else if (count == AudioRecord.ERROR_DEAD_OBJECT
+                                || count == AudioRecord.ERROR
+                                || count == AudioRecord.ERROR_INVALID_OPERATION) {
+                            throw new IOException("AudioRecord.read returned " + count);
+                        }
+                    }
+                } catch (Exception error) {
+                    if (active && audioLoopRunning) {
+                        handler.post(() -> {
+                            if (!active) return;
+                            reportError("Microphone capture stopped: "
+                                    + error.getClass().getSimpleName() + " — " + error.getMessage());
+                            scheduleAudioRestart();
+                        });
+                    }
+                } finally {
+                    audioLoopRunning = false;
+                    try {
+                        if (activeRecord.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                            activeRecord.stop();
+                        }
+                    } catch (Exception ignored) { }
+                    try { activeRecord.release(); } catch (Exception ignored) { }
+                    if (audioRecord == activeRecord) audioRecord = null;
+                    if (audioThread == Thread.currentThread()) audioThread = null;
+                }
+            }, "NIDA-Offline-Audio");
+            audioThread.start();
+
             getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putString("model_status", "Offline English model ready").apply();
+                    .putString("model_status", "Offline English model ready; microphone capture active")
+                    .apply();
             saveDiagnostic("NIDA is listening locally. Say: Hey NIDA, open WhatsApp.");
             setOrbState(NidaOrbView.READY);
             updateNotification("Offline listening is ON. Say “Hey NIDA” + a command.");
-        } catch (IOException | RuntimeException error) {
-            stopVoskRecognition();
-            reportError("Could not start local microphone capture: "
+        } catch (SecurityException | IllegalStateException error) {
+            if (record != null) {
+                try { record.release(); } catch (Exception ignored) { }
+            }
+            audioRecord = null;
+            audioLoopRunning = false;
+            reportError("Android denied microphone capture: "
                     + error.getClass().getSimpleName() + " — " + error.getMessage());
         }
+    }
+
+    private void scheduleAudioRestart() {
+        handler.postDelayed(() -> {
+            if (!active || model == null || audioLoopRunning) return;
+            try {
+                if (recognizer != null) recognizer.reset();
+            } catch (Exception ignored) { }
+            startAudioCapture();
+        }, 2200L);
+    }
+
+    private void handleVoskPartial(String hypothesis) {
+        String partial = parseVoskText(hypothesis, "partial");
+        String normalized = normalize(partial);
+        if (normalized.isEmpty()) return;
+
+        if (containsWakePhrase(normalized)
+                || manualUntil > SystemClock.elapsedRealtime()
+                || wakeUntil > SystemClock.elapsedRealtime()) {
+            setOrbState(NidaOrbView.LISTENING);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("last_partial", partial).apply();
+        }
+    }
+
+    private void handleVoskResult(String hypothesis) {
+        String recognized = parseVoskText(hypothesis, "text");
+        if (!recognized.isEmpty()) handleRecognizedText(recognized);
+    }
+
+    private boolean containsWakePhrase(String normalized) {
+        String[] wakePhrases = {
+                "hey nida", "hey needa", "hey need a", "hey neda", "hey neeta",
+                "hey nita", "hey nina", "okay nida", "okay neda", "ok nida", "nida"
+        };
+        for (String wake : wakePhrases) {
+            if (normalized.equals(wake) || normalized.startsWith(wake + " ")) return true;
+        }
+        return false;
     }
 
     private boolean showOrb() {
@@ -432,51 +590,6 @@ public class VoiceAssistantService extends Service implements RecognitionListene
         speak("I'm listening.");
     }
 
-    @Override
-    public void onPartialResult(String hypothesis) {
-        if (!active) return;
-        String partial = parseVoskText(hypothesis, "partial");
-        String normalized = normalize(partial);
-        if (normalized.isEmpty()) return;
-
-        if (normalized.contains("hey nida") || normalized.contains("hey needa")
-                || normalized.contains("hey neda") || manualUntil > SystemClock.elapsedRealtime()) {
-            setOrbState(NidaOrbView.LISTENING);
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                    .putString("last_partial", partial).apply();
-        }
-    }
-
-    @Override
-    public void onResult(String hypothesis) {
-        if (!active) return;
-        String recognized = parseVoskText(hypothesis, "text");
-        if (recognized.isEmpty()) return;
-        handleRecognizedText(recognized);
-    }
-
-    @Override
-    public void onFinalResult(String hypothesis) {
-        if (!active) return;
-        String recognized = parseVoskText(hypothesis, "text");
-        if (!recognized.isEmpty()) handleRecognizedText(recognized);
-    }
-
-    @Override
-    public void onError(Exception error) {
-        if (!active) return;
-        reportError("Local microphone engine error: " + error.getClass().getSimpleName()
-                + " — " + error.getMessage());
-    }
-
-    @Override
-    public void onTimeout() {
-        if (active) {
-            setOrbState(NidaOrbView.READY);
-            updateNotification("Offline listening is ON. Say “Hey NIDA” + a command.");
-        }
-    }
-
     private void handleRecognizedText(String original) {
         String normalized = normalize(original);
         if (normalized.isEmpty()) return;
@@ -558,16 +671,40 @@ public class VoiceAssistantService extends Service implements RecognitionListene
         } catch (Exception ignored) { }
     }
 
-    private void stopVoskRecognition() {
-        if (speechService != null) {
-            try { speechService.stop(); } catch (Exception ignored) { }
-            try { speechService.shutdown(); } catch (Exception ignored) { }
-            speechService = null;
+    private void stopAudioCapture() {
+        audioLoopRunning = false;
+        AudioRecord current = audioRecord;
+        if (current != null) {
+            try {
+                if (current.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
+                    current.stop();
+                }
+            } catch (Exception ignored) { }
         }
+
+        Thread thread = audioThread;
+        if (thread != null && thread != Thread.currentThread()) {
+            thread.interrupt();
+            try { thread.join(1800L); }
+            catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        audioThread = null;
+        audioRecord = null;
+    }
+
+    private void closeRecognizer() {
         if (recognizer != null) {
             try { recognizer.close(); } catch (Exception ignored) { }
             recognizer = null;
         }
+    }
+
+    private void stopVoskRecognition() {
+        stopAudioCapture();
+        closeRecognizer();
     }
 
     private void stopAssistant() {
