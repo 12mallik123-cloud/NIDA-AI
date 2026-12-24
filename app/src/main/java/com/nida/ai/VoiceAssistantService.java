@@ -601,8 +601,8 @@ public class VoiceAssistantService extends Service {
         }
 
         String[] wakePhrases = {
-                "hey nida", "hey needa", "hey neda", "hey neeta",
-                "okay nida", "ok nida", "nida"
+                "hey nida", "hey needa", "hey need a", "hey neda", "hey neeta",
+                "hey nita", "hey nina", "okay nida", "okay neda", "ok nida", "nida"
         };
 
         String command = normalized;
