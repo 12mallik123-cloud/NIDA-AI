@@ -93,16 +93,16 @@ public final class NidaCommandEngine {
 
 
             case MEDIA_PLAY:
-                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PLAY, "Starting media playback.");
+                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PLAY, "Sending media play command.");
 
             case MEDIA_PAUSE:
-                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PAUSE, "Pausing media playback.");
+                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PAUSE, "Sending media pause command.");
 
             case MEDIA_NEXT:
-                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_NEXT, "Skipping to the next track.");
+                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_NEXT, "Sending next-track command.");
 
             case MEDIA_PREVIOUS:
-                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Returning to the previous track.");
+                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Sending previous-track command.");
 
             case MUTE:
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
@@ -212,8 +212,8 @@ public final class NidaCommandEngine {
                 return searchYouTube(context, intent.value);
 
             case HELP:
-                return "I can open apps, change media volume, navigate, scroll, read visible text, "
-                        + "tap or type on screen, set alarms and timers, check battery, and search the web.";
+                return "I can open apps, control volume and media playback, navigate, scroll, read visible text on request, "
+                        + "tap or type on screen, set alarms and timers, check battery, and search.";
 
             case REPEAT_LAST:
                 return "There is no previous command to repeat.";
