@@ -29,6 +29,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
@@ -232,6 +233,10 @@ public class VoiceAssistantService extends Service {
 
         try {
             recognizer = new Recognizer(model, SAMPLE_RATE);
+            // Ask Vosk for multiple plausible transcripts. The wake-word and
+            // command parser can select a usable alternative instead of blindly
+            // trusting the first spelling of "NIDA".
+            recognizer.setMaxAlternatives(5);
             recognizer.setWords(false);
             recognizer.setPartialWords(false);
             startAudioCapture();
@@ -392,19 +397,12 @@ public class VoiceAssistantService extends Service {
     }
 
     private void handleVoskResult(String hypothesis) {
-        String recognized = parseVoskText(hypothesis, "text");
+        String recognized = parseBestVoskTranscript(hypothesis);
         if (!recognized.isEmpty()) handleRecognizedText(recognized);
     }
 
     private boolean containsWakePhrase(String normalized) {
-        String[] wakePhrases = {
-                "hey nida", "hey needa", "hey need a", "hey neda", "hey neeta",
-                "hey nita", "hey nina", "okay nida", "okay neda", "ok nida", "nida"
-        };
-        for (String wake : wakePhrases) {
-            if (normalized.equals(wake) || normalized.startsWith(wake + " ")) return true;
-        }
-        return false;
+        return NidaSpeechText.detectWakePhrase(normalized).detected;
     }
 
     private boolean showOrb() {
@@ -568,6 +566,67 @@ public class VoiceAssistantService extends Service {
         } catch (Exception error) {
             return "";
         }
+    }
+
+    /**
+     * Choose among Vosk n-best transcripts. A transcript containing a recognized
+     * NIDA wake phrase and a command verb is preferred, even if another spelling
+     * has a marginally higher acoustic confidence.
+     */
+    private String parseBestVoskTranscript(String json) {
+        try {
+            JSONObject root = new JSONObject(json == null ? "{}" : json);
+            JSONArray alternatives = root.optJSONArray("alternatives");
+            if (alternatives == null || alternatives.length() == 0) {
+                return root.optString("text", "").trim();
+            }
+
+            String bestText = "";
+            double bestScore = -1.0;
+
+            for (int i = 0; i < alternatives.length(); i++) {
+                JSONObject alternative = alternatives.optJSONObject(i);
+                if (alternative == null) continue;
+
+                String candidate = alternative.optString("text", "").trim();
+                if (candidate.isEmpty()) continue;
+
+                double score = alternative.optDouble("confidence", 0.0);
+                NidaSpeechText.WakeResult wake =
+                        NidaSpeechText.detectWakePhrase(candidate);
+
+                if (wake.detected) {
+                    score += 1.25;
+                    if (looksLikeAction(wake.command)) score += 0.45;
+                    if (wake.command.contains("youtube")
+                            || wake.command.contains("whatsapp")
+                            || wake.command.contains("chrome")
+                            || wake.command.contains("settings")) {
+                        score += 0.15;
+                    }
+                }
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestText = candidate;
+                }
+            }
+
+            if (!bestText.isEmpty()) return bestText;
+            return root.optString("text", "").trim();
+        } catch (Exception error) {
+            return parseVoskText(json, "text");
+        }
+    }
+
+    private boolean looksLikeAction(String command) {
+        if (command == null || command.isEmpty()) return false;
+        String value = NidaSpeechText.normalize(command);
+        return value.startsWith("open ") || value.startsWith("launch ")
+                || value.startsWith("start ") || value.startsWith("switch to ")
+                || value.startsWith("go to ") || value.startsWith("volume ")
+                || value.startsWith("go back") || value.startsWith("go home")
+                || value.startsWith("scroll ") || value.startsWith("set volume");
     }
 
     private String normalize(String text) {
