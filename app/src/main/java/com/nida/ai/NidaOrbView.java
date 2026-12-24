@@ -33,7 +33,7 @@ public class NidaOrbView extends View {
         super(context);
         density = getResources().getDisplayMetrics().density;
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-        setContentDescription("NIDA assistant. Tap to speak. Drag to move.");
+        setContentDescription("NIDA is ready. It listens for Hey NIDA. Drag to move.");
 
         pulseAnimator = ValueAnimator.ofFloat(0f, 1f);
         pulseAnimator.setDuration(1700L);
