@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private TextView microphoneStatus;
     private TextView notificationStatus;
     private TextView overlayStatus;
+    private TextView speechProviderStatus;
     private Button startButton;
     private boolean pendingStart = false;
 
@@ -111,7 +112,7 @@ public class MainActivity extends Activity {
         brand.addView(text("PERSONAL VOICE ASSISTANT", 10, 0xFF8DA5C9, true), full());
         top.addView(brand, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView version = text("V 0.3.0", 11, 0xFFB9C9E5, true);
+        TextView version = text("V 0.3.1", 11, 0xFFB9C9E5, true);
         version.setPadding(dp(12), dp(8), dp(12), dp(8));
         version.setBackground(rounded(0xFF182640, 0xFF2C456A, 30));
         top.addView(version);
@@ -178,6 +179,27 @@ public class MainActivity extends Activity {
         permissions.addView(microphoneStatus, full());
         Button micButton = button("Microphone permission", 0xFF203653, this::requestMicrophone);
         permissions.addView(micButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+
+        gap(permissions, 9);
+        speechProviderStatus = text("", 12, 0xFFD3DDEF, false);
+        speechProviderStatus.setLineSpacing(dp(3), 1f);
+        permissions.addView(speechProviderStatus, full());
+        Button providerButton = button("Speech engine app permissions", 0xFF203653,
+                this::openSpeechProviderSettings);
+        permissions.addView(providerButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+
+        gap(permissions, 9);
+        Button micTestButton = button("Test NIDA microphone", 0xFF286BDF,
+                this::runMicrophoneTest);
+        permissions.addView(micTestButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+
+        gap(permissions, 9);
+        Button privacyButton = button("Phone microphone privacy settings", 0xFF203653,
+                this::openMicrophonePrivacySettings);
+        permissions.addView(privacyButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
 
         gap(permissions, 9);
@@ -310,6 +332,48 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void openSpeechProviderSettings() {
+        if (!NidaSpeechProvider.openSettings(this)) {
+            Toast.makeText(this,
+                    "No speech-recognition provider was found. Check Google or Speech Services installation.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openMicrophonePrivacySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_PRIVACY_SETTINGS));
+        } catch (Exception error) {
+            Toast.makeText(this,
+                    "Open Quick Settings and make sure Microphone access is turned on.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void runMicrophoneTest() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestMicrophone();
+            return;
+        }
+        if (diagnosticLabel != null) {
+            diagnosticLabel.setText("Testing direct microphone access…");
+        }
+        new Thread(() -> {
+            String result = NidaMicrophoneProbe.captureTest(getApplicationContext());
+            runOnUiThread(() -> {
+                if (diagnosticLabel != null) {
+                    diagnosticLabel.setText(result + "\\n\\n" + NidaSpeechProvider.diagnostic(this));
+                }
+                Toast.makeText(this,
+                        result.startsWith("NIDA_MIC_OK:")
+                                ? "NIDA microphone test passed."
+                                : "Microphone test failed. See diagnostics.",
+                        Toast.LENGTH_LONG).show();
+            });
+        }, "NIDA-Mic-Test").start();
+    }
+
     private void openNotificationSettings() {
         try {
             Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
@@ -373,6 +437,10 @@ public class MainActivity extends Activity {
                     == PackageManager.PERMISSION_GRANTED;
             microphoneStatus.setText((granted ? "✓ " : "○ ")
                     + "Microphone: " + (granted ? "Allowed" : "Not allowed"));
+        }
+        if (speechProviderStatus != null) {
+            speechProviderStatus.setText(NidaSpeechProvider.diagnostic(this)
+                    + "\\nReminder: the NIDA permission 'Allow only while using the app' is correct.");
         }
         if (notificationStatus != null) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
