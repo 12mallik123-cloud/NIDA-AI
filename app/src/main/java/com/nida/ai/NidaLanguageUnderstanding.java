@@ -62,9 +62,9 @@ public final class NidaLanguageUnderstanding {
                 "unmute");
 
         // Media controls.
-        text = replace(text, "pause the music|pause playback|stop the music|stop playback",
+        text = replace(text, "pause the music|pause playback|stop the music|stop playback|stop music",
                 "pause media");
-        text = replace(text, "resume the music|resume playback|continue the music|continue playback|start playback",
+        text = replace(text, "resume the music|resume playback|continue the music|continue playback|start playback|start playing music|start the music|start music",
                 "play media");
         text = replace(text, "skip this song|skip the song|next song|next track|play the next song",
                 "next track");
@@ -100,6 +100,8 @@ public final class NidaLanguageUnderstanding {
 
         // Opening phrasing. The app name is preserved as the slot.
         text = rewritePrefix(text, "open up ", "open ");
+        text = rewritePrefix(text, "open my ", "open ");
+        text = rewritePrefix(text, "launch my ", "open ");
         text = rewritePrefix(text, "launch the ", "open the ");
         text = rewritePrefix(text, "launch ", "open ");
         text = rewritePrefix(text, "start the app ", "open ");
