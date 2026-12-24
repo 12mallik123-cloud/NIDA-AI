@@ -267,8 +267,9 @@ public class MainActivity extends Activity {
 
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null && !nm.areNotificationsEnabled()) {
+            pendingStart = false;
             Toast.makeText(this,
-                    "Turn NIDA notifications on. The assistant needs a visible status notification.",
+                    "Turn NIDA notifications on in App info, then press Enable floating assistant again.",
                     Toast.LENGTH_LONG).show();
             openNotificationSettings();
             return;
@@ -395,7 +396,6 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
-        if (pendingStart) continueSetup();
     }
 
     @Override
