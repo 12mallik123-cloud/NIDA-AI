@@ -64,4 +64,85 @@ public class NidaIntentParserTest {
         assertEquals(NidaIntent.Type.GO_HOME, plan.get(1).type);
         assertEquals(NidaIntent.Type.OPEN_APP, plan.get(2).type);
     }
+
+    @Test
+    public void understandsNaturalVolumePhrasing() {
+        List<NidaIntent> plan = NidaIntentParser.parse("Would you turn up the volume", "");
+        assertEquals(1, plan.size());
+        assertEquals(NidaIntent.Type.VOLUME_UP, plan.get(0).type);
+    }
+
+    @Test
+    public void parsesCompoundSpokenNumbersForVolume() {
+        List<NidaIntent> plan = NidaIntentParser.parse(
+                "set volume to one hundred and twenty percent", "");
+        assertEquals(1, plan.size());
+        assertEquals(NidaIntent.Type.VOLUME_SET, plan.get(0).type);
+        assertEquals(100, plan.get(0).number);
+    }
+
+    @Test
+    public void understandsMediaPlaybackCommands() {
+        assertEquals(NidaIntent.Type.MEDIA_PAUSE,
+                NidaIntentParser.parse("pause the music", "").get(0).type);
+        assertEquals(NidaIntent.Type.MEDIA_PLAY,
+                NidaIntentParser.parse("resume playback", "").get(0).type);
+        assertEquals(NidaIntent.Type.MEDIA_NEXT,
+                NidaIntentParser.parse("play the next song", "").get(0).type);
+        assertEquals(NidaIntent.Type.MEDIA_PREVIOUS,
+                NidaIntentParser.parse("previous song", "").get(0).type);
+    }
+
+    @Test
+    public void supportsCompoundTimerNumberWords() {
+        List<NidaIntent> plan = NidaIntentParser.parse(
+                "set timer for one hundred and twenty seconds", "");
+        assertEquals(1, plan.size());
+        assertEquals(NidaIntent.Type.SET_TIMER, plan.get(0).type);
+        assertEquals(120, plan.get(0).number);
+    }
+
+    @Test
+    public void supportsHalfHourCountdown() {
+        List<NidaIntent> plan = NidaIntentParser.parse(
+                "set a timer for half an hour", "");
+        assertEquals(1, plan.size());
+        assertEquals(NidaIntent.Type.SET_TIMER, plan.get(0).type);
+        assertEquals(1800, plan.get(0).number);
+    }
+
+    @Test
+    public void understandsSearchAndNavigationSynonyms() {
+        assertEquals(NidaIntent.Type.SEARCH_WEB,
+                NidaIntentParser.parse("look for weather tomorrow", "").get(0).type);
+        assertEquals(NidaIntent.Type.GO_HOME,
+                NidaIntentParser.parse("take me home", "").get(0).type);
+        assertEquals(NidaIntent.Type.GO_BACK,
+                NidaIntentParser.parse("return to previous screen", "").get(0).type);
+    }
+
+    @Test
+    public void handlesNaturalAppLaunchPhrasing() {
+        List<NidaIntent> plan = NidaIntentParser.parse("Could you bring up YouTube please", "");
+        assertEquals(1, plan.size());
+        assertEquals(NidaIntent.Type.OPEN_APP, plan.get(0).type);
+        assertEquals("youtube", plan.get(0).value);
+    }
+
+    @Test
+    public void splitsCommandsBeforeMediaActions() {
+        List<NidaIntent> plan = NidaIntentParser.parse(
+                "open YouTube and then pause the music", "");
+        assertEquals(2, plan.size());
+        assertEquals(NidaIntent.Type.OPEN_APP, plan.get(0).type);
+        assertEquals(NidaIntent.Type.MEDIA_PAUSE, plan.get(1).type);
+    }
+
+    @Test
+    public void spokenNumberParserHandlesHundreds() {
+        assertEquals(120, NidaIntentParser.parseSpokenNumber("one hundred and twenty"));
+        assertEquals(305, NidaIntentParser.parseSpokenNumber("three hundred and five"));
+        assertEquals(-1, NidaIntentParser.parseSpokenNumber("a purple elephant"));
+    }
+
 }
