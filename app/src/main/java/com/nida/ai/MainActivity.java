@@ -25,7 +25,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** NIDA AI v0.5 — glass interface, wake-phrase diagnostics and permission setup. */
+/** NIDA AI v0.7 — liquid glass interface, wake-phrase diagnostics and permission setup. */
 public class MainActivity extends Activity {
     private static final int REQ_MIC = 6101;
     private static final int REQ_NOTIFICATIONS = 6102;
@@ -240,7 +240,7 @@ public class MainActivity extends Activity {
         gap(commands, 11);
         addCommandRow(commands, "OPEN YOUTUBE", "OPEN WHATSAPP");
         gap(commands, 7);
-        addCommandRow(commands, "VOLUME UP", "GO BACK");
+        addCommandRow(commands, "VOLUME UP", "VOLUME DOWN");
         gap(commands, 7);
         addCommandRow(commands, "GO HOME", "PAUSE MEDIA");
         page.addView(commands, full());
