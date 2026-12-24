@@ -11,6 +11,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
@@ -22,30 +24,39 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** NIDA AI v0.3 — floating orb controller and permission onboarding. */
+/** NIDA AI v0.5 — glass interface, wake-phrase diagnostics and permission setup. */
 public class MainActivity extends Activity {
-    private static final int REQ_MIC = 5101;
-    private static final int REQ_NOTIFICATIONS = 5102;
-    private static final int REQ_OVERLAY = 5103;
+    private static final int REQ_MIC = 6101;
+    private static final int REQ_NOTIFICATIONS = 6102;
+    private static final int REQ_OVERLAY = 6103;
+
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final Runnable refreshTask = new Runnable() {
+        @Override public void run() {
+            refresh();
+            uiHandler.postDelayed(this, 1000L);
+        }
+    };
 
     private TextView stateLabel;
+    private TextView modelStatus;
     private TextView diagnosticLabel;
     private TextView microphoneStatus;
     private TextView notificationStatus;
     private TextView overlayStatus;
-    private TextView modelStatus;
     private Button startButton;
+    private NidaOrbView heroOrb;
     private boolean pendingStart = false;
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
-    private GradientDrawable rounded(int color, int stroke, int radius) {
-        GradientDrawable shape = new GradientDrawable();
-        shape.setColor(color);
+    private GradientDrawable rounded(int[] colors, int strokeColor, int radius) {
+        GradientDrawable shape = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR, colors);
         shape.setCornerRadius(dp(radius));
-        if (stroke != 0) shape.setStroke(dp(1), stroke);
+        if (strokeColor != 0) shape.setStroke(dp(1), strokeColor);
         return shape;
     }
 
@@ -54,7 +65,9 @@ public class MainActivity extends Activity {
         view.setText(value);
         view.setTextSize(size);
         view.setTextColor(color);
+        view.setIncludeFontPadding(true);
         if (bold) view.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        else view.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         return view;
     }
 
@@ -69,25 +82,57 @@ public class MainActivity extends Activity {
         parent.addView(spacer, new LinearLayout.LayoutParams(1, dp(height)));
     }
 
-    private Button button(String title, int background, Runnable action) {
-        Button b = new Button(this);
-        b.setText(title);
-        b.setAllCaps(false);
-        b.setTextSize(14);
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        b.setTextColor(Color.WHITE);
-        b.setPadding(dp(12), dp(8), dp(12), dp(8));
-        b.setBackground(rounded(background, 0, 15));
-        b.setOnClickListener(v -> action.run());
-        return b;
+    private LinearLayout horizontal() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        return row;
+    }
+
+    private LinearLayout glassCard(int radius, int padding) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(padding), dp(padding), dp(padding), dp(padding));
+        card.setBackground(rounded(
+                new int[]{0xE6223550, 0xE6101B2D, 0xE90B1423},
+                0x443D5D82, radius));
+        card.setElevation(dp(5));
+        return card;
+    }
+
+    private TextView pill(String caption, int color) {
+        TextView view = text(caption, 10, color, true);
+        view.setGravity(Gravity.CENTER);
+        view.setPadding(dp(10), dp(7), dp(10), dp(7));
+        view.setBackground(rounded(new int[]{0xCC172A43, 0xCC101B2D},
+                0x443C5877, 30));
+        return view;
+    }
+
+    private Button actionButton(String caption, boolean primary, Runnable action) {
+        Button button = new Button(this);
+        button.setText(caption);
+        button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setTextColor(Color.WHITE);
+        button.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        button.setPadding(dp(14), dp(8), dp(14), dp(8));
+        button.setMinHeight(dp(48));
+        button.setBackground(rounded(primary
+                        ? new int[]{0xFF4B9CFF, 0xFF2459C8}
+                        : new int[]{0xFF243B59, 0xFF15263D},
+                primary ? 0x887FB8FF : 0x554D6B90, 16));
+        button.setElevation(dp(primary ? 4 : 2));
+        button.setOnClickListener(v -> action.run());
+        return button;
     }
 
     @Override
-    protected void onCreate(Bundle state) {
-        super.onCreate(state);
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
         Window window = getWindow();
-        window.setStatusBarColor(0xFF080D18);
-        window.setNavigationBarColor(0xFF080D18);
+        window.setStatusBarColor(0xFF091322);
+        window.setNavigationBarColor(0xFF091322);
         window.getDecorView().setSystemUiVisibility(0);
         setContentView(buildScreen());
         refresh();
@@ -96,162 +141,193 @@ public class MainActivity extends Activity {
     private View buildScreen() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(0xFF080D18);
+        scroll.setClipToPadding(false);
+        scroll.setBackground(rounded(
+                new int[]{0xFF102541, 0xFF081321, 0xFF050B13}, 0, 0));
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(22), dp(24), dp(22), dp(30));
+        page.setPadding(dp(18), dp(23), dp(18), dp(32));
         scroll.addView(page);
 
-        LinearLayout top = new LinearLayout(this);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        top.setGravity(Gravity.CENTER_VERTICAL);
+        // Header
+        LinearLayout header = horizontal();
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.VERTICAL);
-        brand.addView(text("NIDA", 34, Color.WHITE, true), full());
-        brand.addView(text("PERSONAL VOICE ASSISTANT", 10, 0xFF8DA5C9, true), full());
-        top.addView(brand, new LinearLayout.LayoutParams(0,
+        TextView title = text("NIDA", 30, Color.WHITE, true);
+        title.setLetterSpacing(0.12f);
+        brand.addView(title, full());
+        brand.addView(text("PERSONAL VOICE INTELLIGENCE", 9, 0xFF8DA9CA, true), full());
+        header.addView(brand, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView version = text("V 0.4.0", 11, 0xFFB9C9E5, true);
-        version.setPadding(dp(12), dp(8), dp(12), dp(8));
-        version.setBackground(rounded(0xFF182640, 0xFF2C456A, 30));
-        top.addView(version);
-        page.addView(top, full());
+        header.addView(pill("OFFLINE AI  •  V0.5", 0xFF9EEADF));
+        page.addView(header, full());
 
-        gap(page, 20);
+        gap(page, 18);
 
-        LinearLayout hero = card();
-        TextView eyebrow = text("FLOATING CONTROL", 10, 0xFF67DCCB, true);
-        hero.addView(eyebrow, full());
+        // Hero / orb card
+        LinearLayout hero = glassCard(28, 19);
+        hero.addView(text("VOICE CONTROL", 10, 0xFF79DCCF, true), full());
         gap(hero, 8);
-
-        TextView headline = text("Your assistant,\nwherever you are.", 28, Color.WHITE, true);
-        headline.setLineSpacing(dp(2), 1f);
+        TextView headline = text("Say it naturally.\nNIDA takes action.", 27, Color.WHITE, true);
+        headline.setLineSpacing(dp(1), 1.0f);
         hero.addView(headline, full());
-        gap(hero, 7);
-
-        TextView explanation = text(
-                "Start NIDA once. The assistant then listens locally for “Hey NIDA” while you use other apps. A floating N bubble shows that it is active.",
-                13, 0xFFB6C5DF, false);
-        explanation.setLineSpacing(dp(4), 1f);
-        hero.addView(explanation, full());
-        gap(hero, 14);
-
-        NidaOrbView preview = new NidaOrbView(this);
-        LinearLayout previewHolder = new LinearLayout(this);
-        previewHolder.setGravity(Gravity.CENTER);
-        previewHolder.addView(preview, new LinearLayout.LayoutParams(dp(104), dp(104)));
-        hero.addView(previewHolder, full());
         gap(hero, 6);
+        TextView explanation = text(
+                "Local English recognition with a wake phrase that tolerates common pronunciation differences.",
+                12, 0xFFB8C9DF, false);
+        explanation.setLineSpacing(dp(3), 1.0f);
+        hero.addView(explanation, full());
+        gap(hero, 2);
 
-        stateLabel = text("●  ASSISTANT IS OFF", 12, 0xFFFFC56F, true);
+        LinearLayout orbStage = new LinearLayout(this);
+        orbStage.setGravity(Gravity.CENTER);
+        orbStage.setPadding(0, dp(2), 0, dp(2));
+        heroOrb = new NidaOrbView(this);
+        orbStage.addView(heroOrb, new LinearLayout.LayoutParams(dp(174), dp(174)));
+        hero.addView(orbStage, full());
+
+        stateLabel = text("●  ASSISTANT IS OFF", 11, 0xFFFFC977, true);
         stateLabel.setGravity(Gravity.CENTER);
         hero.addView(stateLabel, full());
         gap(hero, 12);
 
-        startButton = button("Enable floating assistant", 0xFF286BDF, this::toggleAssistant);
+        startButton = actionButton("Enable floating assistant", true, this::toggleAssistant);
         hero.addView(startButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
+        gap(hero, 8);
+
+        TextView hint = text(
+                "After activation, say:  “Hi Nido, open YouTube”",
+                11, 0xFF9EB4D1, false);
+        hint.setGravity(Gravity.CENTER);
+        hero.addView(hint, full());
         page.addView(hero, full());
 
-        gap(page, 16);
+        gap(page, 15);
 
-        LinearLayout talkCard = card();
-        talkCard.addView(text("HOW TO USE", 11, 0xFF8FB4FF, true), full());
-        gap(talkCard, 8);
-        talkCard.addView(text("1. Enable the assistant while NIDA is open.\n2. Leave NIDA and open any app.\n3. Say “Hey NIDA, open WhatsApp”.\n4. NIDA recognizes your voice locally and performs the command.\n5. It speaks the result. You do not need to tap the bubble for each command.",
-                13, 0xFFD6E0F2, false), full());
-        gap(talkCard, 10);
-        TextView examples = text(
-                "“Hey NIDA, open WhatsApp”\n“Hey NIDA, set volume to 40 percent”\n“Hey NIDA, go back”\n“Hey NIDA, scroll down”\n“Hey NIDA, open Settings”\n“Hey NIDA, open YouTube then volume down”",
-                13, 0xFF9FB3D4, false);
-        examples.setLineSpacing(dp(5), 1f);
-        talkCard.addView(examples, full());
-        page.addView(talkCard, full());
+        // Three state indicators
+        LinearLayout statusRow = horizontal();
+        microphoneStatus = pill("MIC  •  CHECKING", 0xFFDAE7F5);
+        notificationStatus = pill("ALERTS  •  CHECKING", 0xFFDAE7F5);
+        overlayStatus = pill("BUBBLE  •  CHECKING", 0xFFDAE7F5);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                0, dp(38), 1f);
+        statusParams.setMargins(0, 0, dp(5), 0);
+        statusRow.addView(microphoneStatus, statusParams);
+        LinearLayout.LayoutParams statusParams2 = new LinearLayout.LayoutParams(
+                0, dp(38), 1f);
+        statusParams2.setMargins(dp(2), 0, dp(2), 0);
+        statusRow.addView(notificationStatus, statusParams2);
+        LinearLayout.LayoutParams statusParams3 = new LinearLayout.LayoutParams(
+                0, dp(38), 1f);
+        statusParams3.setMargins(dp(5), 0, 0, 0);
+        statusRow.addView(overlayStatus, statusParams3);
+        page.addView(statusRow, full());
 
-        gap(page, 16);
+        gap(page, 15);
 
-        LinearLayout permissions = card();
-        permissions.addView(text("DEVICE PERMISSIONS", 11, 0xFF8FB4FF, true), full());
-        gap(permissions, 8);
+        // Command examples in a clean two-column grid
+        LinearLayout commands = glassCard(22, 16);
+        LinearLayout commandHeader = horizontal();
+        commandHeader.addView(text("TRY THESE COMMANDS", 10, 0xFF8FB4FF, true),
+                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        commandHeader.addView(pill("ENGLISH", 0xFFB9D5FF));
+        commands.addView(commandHeader, full());
+        gap(commands, 12);
 
-        microphoneStatus = text("", 12, 0xFFD3DDEF, false);
-        permissions.addView(microphoneStatus, full());
-        Button micButton = button("Microphone permission", 0xFF203653, this::requestMicrophone);
-        permissions.addView(micButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        addCommandRow(commands, "OPEN YOUTUBE", "Open WhatsApp");
+        gap(commands, 8);
+        addCommandRow(commands, "VOLUME UP", "Go back");
+        gap(commands, 8);
+        addCommandRow(commands, "SCROLL DOWN", "Open Settings");
+        gap(commands, 8);
+        addCommandRow(commands, "SET VOLUME 40%", "Show recent apps");
+        page.addView(commands, full());
 
-        gap(permissions, 9);
-        modelStatus = text("", 12, 0xFFD3DDEF, false);
+        gap(page, 15);
+
+        // Engine state and last transcript
+        LinearLayout engine = glassCard(22, 16);
+        engine.addView(text("VOICE ENGINE", 10, 0xFF8FB4FF, true), full());
+        gap(engine, 6);
+        modelStatus = text("Offline model: checking…", 12, 0xFFD7E4F5, false);
         modelStatus.setLineSpacing(dp(3), 1f);
-        permissions.addView(modelStatus, full());
+        engine.addView(modelStatus, full());
+        gap(engine, 12);
+        View separator = new View(this);
+        separator.setBackgroundColor(0x334D688A);
+        engine.addView(separator, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        gap(engine, 11);
+        engine.addView(text("LAST HEARD / ACTION", 9, 0xFF8FB4FF, true), full());
+        gap(engine, 5);
+        diagnosticLabel = text("No voice activity yet.", 12, Color.WHITE, false);
+        diagnosticLabel.setLineSpacing(dp(3), 1f);
+        engine.addView(diagnosticLabel, full());
+        page.addView(engine, full());
 
-        gap(permissions, 9);
-        Button micTestButton = button("Test NIDA microphone (stop assistant first)", 0xFF286BDF,
-                this::runMicrophoneTest);
-        permissions.addView(micTestButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        gap(page, 15);
 
-        gap(permissions, 9);
-        Button privacyButton = button("Phone microphone privacy settings", 0xFF203653,
-                this::openMicrophonePrivacySettings);
-        permissions.addView(privacyButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        // Permission and maintenance controls
+        LinearLayout settings = glassCard(22, 16);
+        settings.addView(text("DEVICE SETUP", 10, 0xFF8FB4FF, true), full());
+        gap(settings, 10);
 
-        gap(permissions, 9);
-        notificationStatus = text("", 12, 0xFFD3DDEF, false);
-        permissions.addView(notificationStatus, full());
-        Button notiButton = button("Notification settings", 0xFF203653,
-                this::openNotificationSettings);
-        permissions.addView(notiButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        Button mic = actionButton("Microphone permission", false, this::requestMicrophone);
+        settings.addView(mic, full());
+        gap(settings, 7);
 
-        gap(permissions, 9);
-        overlayStatus = text("", 12, 0xFFD3DDEF, false);
-        permissions.addView(overlayStatus, full());
-        Button overlayButton = button("Floating bubble permission", 0xFF203653,
-                this::openOverlaySettings);
-        permissions.addView(overlayButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        Button overlay = actionButton("Floating bubble permission", false, this::openOverlaySettings);
+        settings.addView(overlay, full());
+        gap(settings, 7);
 
-        gap(permissions, 9);
-        Button accessButton = button("Accessibility controls", 0xFF203653,
-                this::openAccessibilitySettings);
-        permissions.addView(accessButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        Button notifications = actionButton("Notification settings", false, this::openNotificationSettings);
+        settings.addView(notifications, full());
+        gap(settings, 7);
 
-        gap(permissions, 9);
-        Button batteryButton = button("Samsung battery settings", 0xFF203653,
-                this::openBatterySettings);
-        permissions.addView(batteryButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
-        page.addView(permissions, full());
+        Button accessibility = actionButton("Accessibility controls", false, this::openAccessibilitySettings);
+        settings.addView(accessibility, full());
+        gap(settings, 7);
 
-        gap(page, 16);
+        Button battery = actionButton("Samsung background / battery settings", false, this::openBatterySettings);
+        settings.addView(battery, full());
+        gap(settings, 7);
 
-        LinearLayout diagnostics = card();
-        diagnostics.addView(text("LAST VOICE RESULT", 11, 0xFF8FB4FF, true), full());
-        gap(diagnostics, 8);
-        diagnosticLabel = text("No command yet.", 13, Color.WHITE, false);
-        diagnosticLabel.setLineSpacing(dp(4), 1f);
-        diagnostics.addView(diagnosticLabel, full());
-        page.addView(diagnostics, full());
+        Button micTest = actionButton("Run direct microphone test", false, this::runMicrophoneTest);
+        settings.addView(micTest, full());
+        page.addView(settings, full());
 
-        gap(page, 16);
+        gap(page, 15);
         TextView privacy = text(
-                "VOICE PRIVACY\nAfter you press Enable, NIDA continuously listens for the wake phrase using the bundled Vosk English model on this phone. Audio is processed locally; this speech engine does not upload recordings to an online recognition provider. Android keeps the microphone foreground service and its notification visible. Stop NIDA when you no longer need it. Continuous listening and the CPU wake lock use battery.",
-                11, 0xFF8295B4, false);
+                "PRIVACY & BATTERY\nNIDA uses the bundled Vosk English model on this phone. Speech recognition is local. The microphone foreground service shows a permanent Android notification while active. Continuous recognition and the CPU wake lock use battery. Stop NIDA when you are not using it.",
+                10, 0xFF8197B5, false);
         privacy.setLineSpacing(dp(3), 1f);
         page.addView(privacy, full());
+
         return scroll;
     }
 
-    private LinearLayout card() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(17), dp(16), dp(17), dp(17));
-        box.setBackground(rounded(0xFF111C2E, 0xFF233854, 20));
-        return box;
+    private void addCommandRow(LinearLayout parent, String left, String right) {
+        LinearLayout row = horizontal();
+        TextView a = commandChip(left);
+        TextView b = commandChip(right);
+        LinearLayout.LayoutParams chip = new LinearLayout.LayoutParams(0, dp(43), 1f);
+        chip.setMargins(0, 0, dp(4), 0);
+        row.addView(a, chip);
+        LinearLayout.LayoutParams chip2 = new LinearLayout.LayoutParams(0, dp(43), 1f);
+        chip2.setMargins(dp(4), 0, 0, 0);
+        row.addView(b, chip2);
+        parent.addView(row, full());
+    }
+
+    private TextView commandChip(String label) {
+        TextView chip = text(label, 9, 0xFFD7E6FA, true);
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(7), dp(5), dp(7), dp(5));
+        chip.setBackground(rounded(new int[]{0xCC1B304C, 0xCC122136},
+                0x443C5A7E, 13));
+        return chip;
     }
 
     private void toggleAssistant() {
@@ -286,15 +362,15 @@ public class MainActivity extends Activity {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (nm != null && !nm.areNotificationsEnabled()) {
             pendingStart = false;
-            Toast.makeText(this,
-                    "Turn NIDA notifications on in App info, then press Enable floating assistant again.",
+            Toast.makeText(this, "Allow NIDA notifications, then enable it again.",
                     Toast.LENGTH_LONG).show();
             openNotificationSettings();
             return;
         }
 
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Allow NIDA to display the floating bubble.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Allow NIDA to display the floating bubble.",
+                    Toast.LENGTH_LONG).show();
             openOverlaySettings();
             return;
         }
@@ -309,12 +385,11 @@ public class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(start);
             else startService(start);
             pendingStart = false;
-            Toast.makeText(this, "NIDA is on. Tap the floating N bubble to speak.", Toast.LENGTH_LONG).show();
-            stateLabel.postDelayed(this::refresh, 500);
+            Toast.makeText(this, "NIDA is starting its offline voice engine.",
+                    Toast.LENGTH_LONG).show();
         } catch (RuntimeException error) {
             pendingStart = false;
-            Toast.makeText(this,
-                    "Android could not start NIDA. Check permissions and reopen the app.",
+            Toast.makeText(this, "Android could not start NIDA. Check permissions.",
                     Toast.LENGTH_LONG).show();
         }
     }
@@ -324,24 +399,14 @@ public class MainActivity extends Activity {
                 != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
         } else {
-            Toast.makeText(this, "Microphone permission is already allowed.", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void openMicrophonePrivacySettings() {
-        try {
-            startActivity(new Intent(Settings.ACTION_PRIVACY_SETTINGS));
-        } catch (Exception error) {
-            Toast.makeText(this,
-                    "Open Quick Settings and make sure Microphone access is turned on.",
-                    Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Microphone permission is already allowed.",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
     private void runMicrophoneTest() {
         if (VoiceAssistantService.isRunning(this)) {
-            Toast.makeText(this,
-                    "Stop NIDA first. The offline engine is already using the microphone.",
+            Toast.makeText(this, "Stop NIDA before running the microphone test.",
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -350,22 +415,25 @@ public class MainActivity extends Activity {
             requestMicrophone();
             return;
         }
-        if (diagnosticLabel != null) {
-            diagnosticLabel.setText("Testing direct microphone access…");
-        }
+        if (diagnosticLabel != null) diagnosticLabel.setText("Testing microphone…");
         new Thread(() -> {
             String result = NidaMicrophoneProbe.captureTest(getApplicationContext());
             runOnUiThread(() -> {
-                if (diagnosticLabel != null) {
-                    diagnosticLabel.setText(result);
-                }
-                Toast.makeText(this,
-                        result.startsWith("NIDA_MIC_OK:")
-                                ? "NIDA microphone test passed."
-                                : "Microphone test failed. See diagnostics.",
+                if (diagnosticLabel != null) diagnosticLabel.setText(result);
+                Toast.makeText(this, result.startsWith("NIDA_MIC_OK:")
+                                ? "Microphone test passed." : "Microphone test failed. See details.",
                         Toast.LENGTH_LONG).show();
             });
-        }, "NIDA-Mic-Test").start();
+        }, "NIDA-Microphone-Test").start();
+    }
+
+    private void openMicrophonePrivacySettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_PRIVACY_SETTINGS));
+        } catch (Exception error) {
+            Toast.makeText(this, "Check the Microphone access switch in Quick Settings.",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     private void openNotificationSettings() {
@@ -384,7 +452,8 @@ public class MainActivity extends Activity {
                     Uri.parse("package:" + getPackageName()));
             startActivityForResult(intent, REQ_OVERLAY);
         } catch (Exception error) {
-            Toast.makeText(this, "Could not open floating permission settings.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Could not open floating permission settings.",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -392,7 +461,8 @@ public class MainActivity extends Activity {
         try {
             startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
         } catch (Exception error) {
-            Toast.makeText(this, "Could not open Accessibility settings.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Could not open Accessibility settings.",
+                    Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -415,44 +485,51 @@ public class MainActivity extends Activity {
         if (stateLabel != null) {
             if (active) {
                 stateLabel.setText("●  FLOATING ASSISTANT IS ACTIVE");
-                stateLabel.setTextColor(0xFF63E1B8);
+                stateLabel.setTextColor(0xFF69E2C2);
                 startButton.setText("Stop floating assistant");
-                startButton.setBackground(rounded(0xFF823646, 0, 15));
+                startButton.setBackground(rounded(
+                        new int[]{0xFFB84D67, 0xFF7B3048}, 0x88EE8297, 16));
+                if (heroOrb != null) heroOrb.setState(NidaOrbView.READY);
             } else {
                 stateLabel.setText("●  ASSISTANT IS OFF");
-                stateLabel.setTextColor(0xFFFFC56F);
+                stateLabel.setTextColor(0xFFFFC977);
                 startButton.setText("Enable floating assistant");
-                startButton.setBackground(rounded(0xFF286BDF, 0, 15));
+                startButton.setBackground(rounded(
+                        new int[]{0xFF4B9CFF, 0xFF2459C8}, 0x887FB8FF, 16));
+                if (heroOrb != null) heroOrb.setState(NidaOrbView.ERROR);
             }
         }
 
+        boolean micAllowed = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                == PackageManager.PERMISSION_GRANTED;
         if (microphoneStatus != null) {
-            boolean granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                    == PackageManager.PERMISSION_GRANTED;
-            microphoneStatus.setText((granted ? "✓ " : "○ ")
-                    + "Microphone: " + (granted ? "Allowed" : "Not allowed"));
+            microphoneStatus.setText((micAllowed ? "✓ " : "○ ") + "MIC "
+                    + (micAllowed ? "READY" : "OFF"));
         }
+
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        boolean notificationsAllowed = nm != null && nm.areNotificationsEnabled();
+        if (notificationStatus != null) {
+            notificationStatus.setText((notificationsAllowed ? "✓ " : "○ ") + "ALERTS "
+                    + (notificationsAllowed ? "ON" : "OFF"));
+        }
+
+        boolean overlayAllowed = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
+        if (overlayStatus != null) {
+            overlayStatus.setText((overlayAllowed ? "✓ " : "○ ") + "BUBBLE "
+                    + (overlayAllowed ? "ON" : "OFF"));
+        }
+
         if (modelStatus != null) {
             String status = getSharedPreferences(VoiceAssistantService.PREFS, MODE_PRIVATE)
                     .getString("model_status", "Offline English model is bundled in this build.");
-            modelStatus.setText("Offline speech engine: " + status
-                    + "\nNo Google/Speech Services microphone permission is required.");
+            modelStatus.setText(status);
         }
-        if (notificationStatus != null) {
-            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-            boolean allowed = nm != null && nm.areNotificationsEnabled();
-            notificationStatus.setText((allowed ? "✓ " : "○ ")
-                    + "Notifications: " + (allowed ? "Allowed" : "Blocked"));
-        }
-        if (overlayStatus != null) {
-            boolean allowed = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this);
-            overlayStatus.setText((allowed ? "✓ " : "○ ")
-                    + "Floating bubble: " + (allowed ? "Allowed" : "Not allowed"));
-        }
+
         if (diagnosticLabel != null) {
             String last = getSharedPreferences(VoiceAssistantService.PREFS, MODE_PRIVATE)
                     .getString("last_diagnostic", "");
-            diagnosticLabel.setText(last.isEmpty() ? "No command yet." : last);
+            diagnosticLabel.setText(last.isEmpty() ? "No voice activity yet." : last);
         }
     }
 
@@ -460,6 +537,14 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         refresh();
+        uiHandler.post(refreshTask);
+        if (pendingStart) continueSetup();
+    }
+
+    @Override
+    protected void onPause() {
+        uiHandler.removeCallbacks(refreshTask);
+        super.onPause();
     }
 
     @Override
@@ -470,8 +555,7 @@ public class MainActivity extends Activity {
                 continueSetup();
             } else {
                 pendingStart = false;
-                Toast.makeText(this,
-                        "Floating bubble permission is still off. Enable it to continue.",
+                Toast.makeText(this, "Floating bubble permission is still off.",
                         Toast.LENGTH_LONG).show();
             }
         }
@@ -485,15 +569,15 @@ public class MainActivity extends Activity {
                 if (pendingStart) continueSetup();
             } else {
                 pendingStart = false;
-                Toast.makeText(this, "Microphone permission is required.", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Microphone permission is required.",
+                        Toast.LENGTH_LONG).show();
             }
         } else if (requestCode == REQ_NOTIFICATIONS) {
             if (grants.length > 0 && grants[0] == PackageManager.PERMISSION_GRANTED) {
                 if (pendingStart) continueSetup();
             } else {
                 pendingStart = false;
-                Toast.makeText(this,
-                        "Allow notifications in App info, then enable the assistant again.",
+                Toast.makeText(this, "Allow NIDA notifications, then try again.",
                         Toast.LENGTH_LONG).show();
             }
         }
