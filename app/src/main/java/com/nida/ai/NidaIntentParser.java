@@ -189,7 +189,8 @@ public final class NidaIntentParser {
     }
 
     private static boolean isRepeat(String text) {
-        return contains(text, "repeat that", "do it again", "repeat last command", "again");
+        return contains(text, "repeat that", "do it again", "repeat last command")
+                || text.equals("again");
     }
 
     private static boolean isHelp(String text) {
