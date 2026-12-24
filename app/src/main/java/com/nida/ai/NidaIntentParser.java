@@ -84,6 +84,15 @@ public final class NidaIntentParser {
         }
 
         // Audio.
+        if (contains(text, "maximum volume", "max volume", "volume maximum", "volume all the way up")) {
+            return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 100);
+        }
+        if (contains(text, "minimum volume", "min volume", "volume all the way down")) {
+            return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 0);
+        }
+        if (contains(text, "half volume", "volume halfway", "volume at half")) {
+            return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 50);
+        }
         Matcher volume = Pattern.compile("(?:(?:set|put|make) )?(?:the )?(?:media )?volume(?: level)?(?: to| at| on)? "
                 + "(\\d{1,3}|[a-z]+(?: and)?(?: [a-z]+)*) ?(?:percent|%)?").matcher(text);
         if (volume.matches()) {
