@@ -2,7 +2,7 @@ name: Android CI — Build APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "nida-v0.7.0" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -78,6 +78,13 @@ jobs:
             "HI NIDO @HI_NIDO" \
             "HEY NEED A @HEY_NEED_A" \
             "OKAY NINA @OKAY_NINA" \
+            "HELLO NIDA @HELLO_NIDA" \
+            "HELLO NIDO @HELLO_NIDO" \
+            "OKAY NEEDA @OKAY_NEEDA" \
+            "HEY NEEDAH @HEY_NEEDAH" \
+            "HI NEEDAH @HI_NEEDAH" \
+            "HEY NINA @HEY_NINA" \
+            "YO NIDA @YO_NIDA" \
             > /tmp/nida-kws/keywords_raw.txt
           python3 -m pip install --disable-pip-version-check "sherpa-onnx==2.0.4" "sentencepiece>=0.2.0" "pypinyin>=0.50.0"
           sherpa-onnx-cli text2token \
@@ -108,7 +115,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NIDA-AI-v0.6.0-final
+          name: NIDA-AI-v0.7.0-final
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
