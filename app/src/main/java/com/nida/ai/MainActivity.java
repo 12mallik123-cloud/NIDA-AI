@@ -357,7 +357,7 @@ public class MainActivity extends Activity {
             String result = NidaMicrophoneProbe.captureTest(getApplicationContext());
             runOnUiThread(() -> {
                 if (diagnosticLabel != null) {
-                    diagnosticLabel.setText(result + "\\n\\n" + NidaSpeechProvider.diagnostic(this));
+                    diagnosticLabel.setText(result);
                 }
                 Toast.makeText(this,
                         result.startsWith("NIDA_MIC_OK:")
@@ -436,7 +436,7 @@ public class MainActivity extends Activity {
             String status = getSharedPreferences(VoiceAssistantService.PREFS, MODE_PRIVATE)
                     .getString("model_status", "Offline English model is bundled in this build.");
             modelStatus.setText("Offline speech engine: " + status
-                    + "\\nNo Google/Speech Services microphone permission is required.");
+                    + "\nNo Google/Speech Services microphone permission is required.");
         }
         if (notificationStatus != null) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
