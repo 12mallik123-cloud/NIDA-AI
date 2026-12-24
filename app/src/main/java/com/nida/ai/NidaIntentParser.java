@@ -123,10 +123,11 @@ public final class NidaIntentParser {
         if (contains(text, "battery", "battery level", "how much battery", "is my phone charging", "charging status")) return new NidaIntent(NidaIntent.Type.GET_BATTERY);
 
         // Alarm: use Android Clock's public intent; keep the user in control of final save.
-        Matcher alarm = Pattern.compile("(?:set|create) (?:an? )?alarm(?: for| at)? (?:at )?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?")
+        Matcher alarm = Pattern.compile("(?:set|create) (?:an? )?alarm(?: for| at)? (?:at )?"
+                + "(\\d{1,2}|[a-z]+(?: [a-z]+){0,2})(?::(\\d{2}))?\\s*(am|pm)?")
                 .matcher(text);
         if (alarm.find()) {
-            int h = Integer.parseInt(alarm.group(1));
+            int h = parseSpokenNumber(alarm.group(1));
             int m = alarm.group(2) == null ? 0 : Integer.parseInt(alarm.group(2));
             String suffix = alarm.group(3);
             if (suffix != null) {
