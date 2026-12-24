@@ -154,4 +154,33 @@ public class NidaIntentParserTest {
         assertEquals(0, plan.get(0).minute);
     }
 
+
+    @Test
+    public void parsesSpokenVolumeWordsWithAndWithoutPercentSuffix() {
+        List<NidaIntent> withPercent = NidaIntentParser.parse(
+                "set volume to forty percent", "");
+        assertEquals(NidaIntent.Type.VOLUME_SET, withPercent.get(0).type);
+        assertEquals(40, withPercent.get(0).number);
+
+        List<NidaIntent> withoutPercent = NidaIntentParser.parse(
+                "set volume to fifty five", "");
+        assertEquals(NidaIntent.Type.VOLUME_SET, withoutPercent.get(0).type);
+        assertEquals(55, withoutPercent.get(0).number);
+    }
+
+    @Test
+    public void opensAnAppWhenUserSaysPlayAppName() {
+        List<NidaIntent> plan = NidaIntentParser.parse("play YouTube", "");
+        assertEquals(1, plan.size());
+        assertEquals(NidaIntent.Type.OPEN_APP, plan.get(0).type);
+        assertEquals("youtube", plan.get(0).value);
+    }
+
+    @Test
+    public void recognizesMaximumVolume() {
+        List<NidaIntent> plan = NidaIntentParser.parse("set the volume to maximum", "");
+        assertEquals(NidaIntent.Type.VOLUME_SET, plan.get(0).type);
+        assertEquals(100, plan.get(0).number);
+    }
+
 }
