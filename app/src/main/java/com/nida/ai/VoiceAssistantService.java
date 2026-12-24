@@ -18,6 +18,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -52,6 +53,7 @@ public class VoiceAssistantService extends Service {
     private NidaOrbView orb;
     private SpeechRecognizer recognizer;
     private TextToSpeech textToSpeech;
+    private PowerManager.WakeLock voiceWakeLock;
 
     private boolean active = false;
     private boolean listening = false;
@@ -292,6 +294,29 @@ public class VoiceAssistantService extends Service {
                 .putString("last_diagnostic", message).apply();
     }
 
+    private void acquireVoiceWakeLock() {
+        try {
+            PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+            if (power == null) return;
+            if (voiceWakeLock == null) {
+                voiceWakeLock = power.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK, "NIDA:VoiceCapture");
+                voiceWakeLock.setReferenceCounted(false);
+            }
+            if (!voiceWakeLock.isHeld()) voiceWakeLock.acquire(25000L);
+        } catch (Exception error) {
+            saveDiagnostic("Wake lock unavailable: " + error.getClass().getSimpleName());
+        }
+    }
+
+    private void releaseVoiceWakeLock() {
+        try {
+            if (voiceWakeLock != null && voiceWakeLock.isHeld()) {
+                voiceWakeLock.release();
+            }
+        } catch (Exception ignored) { }
+    }
+
     private void beginVoiceCapture() {
         if (!active) return;
         if (listening) {
@@ -309,6 +334,7 @@ public class VoiceAssistantService extends Service {
         }
 
         listening = true;
+        acquireVoiceWakeLock();
         setOrbState(NidaOrbView.WORKING);
         updateNotification("Checking microphone access…");
         saveDiagnostic("Checking NIDA microphone access before starting speech recognition.");
@@ -370,6 +396,7 @@ public class VoiceAssistantService extends Service {
 
                 @Override public void onError(int error) {
                     listening = false;
+                    releaseVoiceWakeLock();
                     if (!active) return;
                     reportError(speechError(error));
                     destroyRecognizer();
@@ -377,6 +404,7 @@ public class VoiceAssistantService extends Service {
 
                 @Override public void onResults(Bundle results) {
                     listening = false;
+                    releaseVoiceWakeLock();
                     if (!active) return;
                     ArrayList<String> matches =
                             results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -480,6 +508,7 @@ public class VoiceAssistantService extends Service {
     }
 
     private void reportError(String message) {
+        releaseVoiceWakeLock();
         saveDiagnostic(message);
         setOrbState(NidaOrbView.ERROR);
         updateNotification(message);
@@ -491,6 +520,7 @@ public class VoiceAssistantService extends Service {
 
     private void cancelVoiceCapture() {
         listening = false;
+        releaseVoiceWakeLock();
         if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
         cancelRecognizerOnly();
         setOrbState(NidaOrbView.READY);
@@ -520,6 +550,7 @@ public class VoiceAssistantService extends Service {
         active = false;
         running = false;
         listening = false;
+        releaseVoiceWakeLock();
         if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
         destroyRecognizer();
         removeOrb();
@@ -544,6 +575,7 @@ public class VoiceAssistantService extends Service {
         active = false;
         running = false;
         listening = false;
+        releaseVoiceWakeLock();
         handler.removeCallbacksAndMessages(null);
         destroyRecognizer();
         removeOrb();
