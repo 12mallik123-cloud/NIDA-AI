@@ -734,8 +734,18 @@ public class VoiceAssistantService extends Service {
     private void handleRecognizedText(String original) {
         NidaSpeechText.WakeResult wake = NidaSpeechText.detectWakePhrase(original);
         String normalized = NidaSpeechText.normalize(original);
-        String command = wake.detected ? wake.command : normalized;
         if (normalized.isEmpty()) return;
+
+        boolean manuallyArmed = SystemClock.elapsedRealtime() <= manualUntil;
+        boolean wakeArmed = SystemClock.elapsedRealtime() <= wakeUntil;
+        String command = wake.detected ? wake.command : normalized;
+
+        // sherpa-onnx may reliably detect the wake phrase while Vosk spells the
+        // name differently. Since KWS/manual mode already opened the gate,
+        // skip only the uncertain leading wake tokens and preserve the action.
+        if (!wake.detected && (wakeArmed || manuallyArmed)) {
+            command = NidaSpeechText.stripProbableWakePrefix(original);
+        }
 
         // Stop commands are allowed with or without the wake phrase.
         if (command.equals("stop listening") || command.equals("stop assistant")
@@ -745,9 +755,6 @@ public class VoiceAssistantService extends Service {
             stopAssistant();
             return;
         }
-
-        boolean manuallyArmed = SystemClock.elapsedRealtime() <= manualUntil;
-        boolean wakeArmed = SystemClock.elapsedRealtime() <= wakeUntil;
 
         if (wake.detected && command.isEmpty()) {
             wakeUntil = SystemClock.elapsedRealtime() + 12000L;
