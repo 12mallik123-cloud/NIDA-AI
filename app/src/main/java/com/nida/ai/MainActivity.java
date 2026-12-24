@@ -33,7 +33,7 @@ public class MainActivity extends Activity {
     private TextView microphoneStatus;
     private TextView notificationStatus;
     private TextView overlayStatus;
-    private TextView speechProviderStatus;
+    private TextView modelStatus;
     private Button startButton;
     private boolean pendingStart = false;
 
@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         gap(hero, 7);
 
         TextView explanation = text(
-                "Start NIDA here. The small N bubble stays above your other apps. Tap it whenever you want to speak.",
+                "Start NIDA once. The assistant then listens locally for “Hey NIDA” while you use other apps. A floating N bubble shows that it is active.",
                 13, 0xFFB6C5DF, false);
         explanation.setLineSpacing(dp(4), 1f);
         hero.addView(explanation, full());
@@ -182,16 +182,12 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
 
         gap(permissions, 9);
-        speechProviderStatus = text("", 12, 0xFFD3DDEF, false);
-        speechProviderStatus.setLineSpacing(dp(3), 1f);
-        permissions.addView(speechProviderStatus, full());
-        Button providerButton = button("Speech engine app permissions", 0xFF203653,
-                this::openSpeechProviderSettings);
-        permissions.addView(providerButton, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
+        modelStatus = text("", 12, 0xFFD3DDEF, false);
+        modelStatus.setLineSpacing(dp(3), 1f);
+        permissions.addView(modelStatus, full());
 
         gap(permissions, 9);
-        Button micTestButton = button("Test NIDA microphone", 0xFF286BDF,
+        Button micTestButton = button("Test NIDA microphone (stop assistant first)", 0xFF286BDF,
                 this::runMicrophoneTest);
         permissions.addView(micTestButton, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(44)));
@@ -332,14 +328,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void openSpeechProviderSettings() {
-        if (!NidaSpeechProvider.openSettings(this)) {
-            Toast.makeText(this,
-                    "No speech-recognition provider was found. Check Google or Speech Services installation.",
-                    Toast.LENGTH_LONG).show();
-        }
-    }
-
     private void openMicrophonePrivacySettings() {
         try {
             startActivity(new Intent(Settings.ACTION_PRIVACY_SETTINGS));
@@ -351,6 +339,12 @@ public class MainActivity extends Activity {
     }
 
     private void runMicrophoneTest() {
+        if (VoiceAssistantService.isRunning(this)) {
+            Toast.makeText(this,
+                    "Stop NIDA first. The offline engine is already using the microphone.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
             requestMicrophone();
@@ -438,9 +432,11 @@ public class MainActivity extends Activity {
             microphoneStatus.setText((granted ? "✓ " : "○ ")
                     + "Microphone: " + (granted ? "Allowed" : "Not allowed"));
         }
-        if (speechProviderStatus != null) {
-            speechProviderStatus.setText(NidaSpeechProvider.diagnostic(this)
-                    + "\\nReminder: the NIDA permission 'Allow only while using the app' is correct.");
+        if (modelStatus != null) {
+            String status = getSharedPreferences(VoiceAssistantService.PREFS, MODE_PRIVATE)
+                    .getString("model_status", "Offline English model is bundled in this build.");
+            modelStatus.setText("Offline speech engine: " + status
+                    + "\\nNo Google/Speech Services microphone permission is required.");
         }
         if (notificationStatus != null) {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
