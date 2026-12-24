@@ -25,7 +25,9 @@ public final class NidaSpeechGrammar {
         String[] wake = {
                 "hey nida", "hi nida", "hello nida", "hey nido", "hi nido",
                 "hey needa", "hey need a", "okay nida", "ok nida", "hey nina",
-                "okay nina", "hi need a", "hey nido", "hey nida"
+                "okay nina", "hi need a", "hey nido", "hey nida",
+                "hello nido", "hello needa", "okay needa", "hey needah",
+                "hi needah", "hey nina", "yo nida"
         };
         for (String phrase : wake) {
             add(phrases, phrase);
