@@ -75,6 +75,48 @@ public final class NidaSpeechText {
         return result.detected ? result.command : normalize(transcript);
     }
 
+
+    /**
+     * KWS has already confirmed the wake phrase, so the ASR may be allowed to
+     * misspell or omit the brand name. In that case, recover the command from
+     * the first recognizable action verb near the beginning of the transcript.
+     */
+    public static String stripProbableWakePrefix(String transcript) {
+        String normalized = normalize(transcript);
+        if (normalized.isEmpty()) return "";
+
+        WakeResult exact = detectWakePhrase(normalized);
+        if (exact.detected) return exact.command;
+
+        String[] words = normalized.split(" ");
+        int scanLimit = Math.min(words.length, 5);
+        for (int i = 0; i < scanLimit; i++) {
+            if (isCommandStart(words, i)) return join(words, i);
+        }
+        return normalized;
+    }
+
+    private static boolean isCommandStart(String[] words, int at) {
+        String word = words[at];
+        if (word.equals("open") || word.equals("launch") || word.equals("start")
+                || word.equals("switch") || word.equals("bring")
+                || word.equals("take") || word.equals("go")
+                || word.equals("volume") || word.equals("increase")
+                || word.equals("decrease") || word.equals("turn")
+                || word.equals("mute") || word.equals("unmute")
+                || word.equals("scroll") || word.equals("show")
+                || word.equals("set") || word.equals("put")
+                || word.equals("search") || word.equals("google")
+                || word.equals("look") || word.equals("tap")
+                || word.equals("click") || word.equals("press")
+                || word.equals("type") || word.equals("read")
+                || word.equals("lock") || word.equals("capture")
+                || word.equals("create") || word.equals("stop")) {
+            return true;
+        }
+        return false;
+    }
+
     private static int matchNidaName(String[] words, int at) {
         if (at >= words.length) return 0;
 
