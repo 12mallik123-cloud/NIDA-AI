@@ -51,6 +51,9 @@ jobs:
           test -s app/src/main/assets/model-en-us/am/final.mdl
           test -s app/src/main/assets/model-en-us/conf/model.conf
 
+      - name: Run speech normalization tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+
       - name: Build APK
         run: gradle --no-daemon clean :app:assembleDebug
 
