@@ -112,7 +112,7 @@ public class MainActivity extends Activity {
         brand.addView(text("PERSONAL VOICE ASSISTANT", 10, 0xFF8DA5C9, true), full());
         top.addView(brand, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView version = text("V 0.3.1", 11, 0xFFB9C9E5, true);
+        TextView version = text("V 0.4.0", 11, 0xFFB9C9E5, true);
         version.setPadding(dp(12), dp(8), dp(12), dp(8));
         version.setBackground(rounded(0xFF182640, 0xFF2C456A, 30));
         top.addView(version);
