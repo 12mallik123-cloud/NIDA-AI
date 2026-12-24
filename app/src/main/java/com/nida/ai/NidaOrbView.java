@@ -153,6 +153,67 @@ public class NidaOrbView extends View {
         canvas.drawCircle(cx, cy, radius, paint);
         paint.setShader(null);
 
+        // A moving liquid surface inside the glass sphere.
+        Path orbClip = new Path();
+        orbClip.addCircle(cx, cy, radius * 0.985f, Path.Direction.CW);
+        canvas.save();
+        canvas.clipPath(orbClip);
+        float phase = (float) (rotation * Math.PI / 180.0);
+        float surface = cy + radius * (0.28f - voice * 0.22f);
+        float amplitude = radius * (0.025f + voice * 0.12f);
+        Path liquid = new Path();
+        liquid.moveTo(cx - radius, cy + radius);
+        liquid.lineTo(cx - radius, surface);
+        liquid.cubicTo(cx - radius * 0.55f, surface - amplitude,
+                cx + radius * 0.18f, surface + amplitude * 0.85f,
+                cx + radius, surface - amplitude * 0.45f);
+        liquid.lineTo(cx + radius, cy + radius);
+        liquid.close();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setShader(new LinearGradient(cx, surface - radius * 0.1f,
+                cx, cy + radius, new int[]{
+                alpha(0xFF8DE9E1, 28 + (int) (voice * 66)),
+                alpha(0xFF77B9FF, 42 + (int) (voice * 72)),
+                alpha(0xFFB88AFF, 52 + (int) (voice * 58))
+        }, null, Shader.TileMode.CLAMP));
+        canvas.drawPath(liquid, paint);
+        paint.setShader(null);
+
+        Path upperRipple = new Path();
+        float rippleY = surface + radius * 0.13f;
+        upperRipple.moveTo(cx - radius * 0.86f, rippleY);
+        upperRipple.cubicTo(cx - radius * 0.42f,
+                rippleY - amplitude * 0.72f,
+                cx + radius * 0.34f,
+                rippleY + amplitude * 0.55f,
+                cx + radius * 0.86f, rippleY - amplitude * 0.28f);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(dp(1.4f + voice * 1.1f));
+        paint.setColor(alpha(0xFFFFFFFF, 65 + (int) (voice * 95)));
+        canvas.drawPath(upperRipple, paint);
+
+        // Three subtle bubbles drift upward at different phases.
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(alpha(0xFFFFFFFF, 78 + (int) (voice * 72)));
+        float[] bubbleX = {-0.40f, 0.18f, 0.53f};
+        float[] bubbleY = {0.43f, 0.58f, 0.32f};
+        for (int i = 0; i < bubbleX.length; i++) {
+            float drift = (float) Math.sin(phase * 0.8f + i * 2.1f);
+            float bx = cx + radius * (bubbleX[i] + drift * 0.035f);
+            float by = cy + radius * (bubbleY[i] - (0.04f + voice * 0.08f)
+                    * (0.5f + 0.5f * (float) Math.sin(phase + i)));
+            float bubbleRadius = dp(1.6f + (i * 0.45f) + voice * 1.1f);
+            canvas.drawCircle(bx, by, bubbleRadius, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(0.75f));
+            paint.setColor(alpha(0xFFFFFFFF, 95));
+            canvas.drawCircle(bx, by, bubbleRadius, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(alpha(0xFFFFFFFF, 78 + (int) (voice * 72)));
+        }
+        canvas.restore();
+
         // Rainbow ring: rotates and expands subtly with incoming speech.
         canvas.save();
         canvas.rotate(rotation * 0.42f, cx, cy);
