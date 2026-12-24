@@ -84,10 +84,14 @@ public final class NidaIntentParser {
         }
 
         // Audio.
-        if (contains(text, "maximum volume", "max volume", "volume maximum", "volume all the way up")) {
+        if (contains(text, "maximum volume", "max volume", "volume maximum",
+                "volume to maximum", "set volume to maximum", "set the volume to maximum",
+                "volume all the way up")) {
             return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 100);
         }
-        if (contains(text, "minimum volume", "min volume", "volume all the way down")) {
+        if (contains(text, "minimum volume", "min volume", "volume minimum",
+                "volume to minimum", "set volume to minimum", "set the volume to minimum",
+                "volume all the way down")) {
             return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 0);
         }
         if (contains(text, "half volume", "volume halfway", "volume at half")) {
@@ -133,7 +137,7 @@ public final class NidaIntentParser {
 
         // Alarm: use Android Clock's public intent; keep the user in control of final save.
         Matcher alarm = Pattern.compile("(?:set|create) (?:an? )?alarm(?: for| at)? (?:at )?"
-                + "(\\d{1,2}|[a-z]+(?: [a-z]+){0,2})(?::(\\d{2}))?\\s*(am|pm)?")
+                + "(\\d{1,2}|[a-z]+(?: [a-z]+){0,2}?)(?::(\\d{2}))?\\s*(am|pm)?")
                 .matcher(text);
         if (alarm.find()) {
             int h = parseSpokenNumber(alarm.group(1));
