@@ -12,38 +12,46 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 import android.provider.Settings;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 
-import java.util.ArrayList;
+import org.json.JSONObject;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.RecognitionListener;
+import org.vosk.android.SpeechService;
+import org.vosk.android.StorageService;
+
+import java.io.IOException;
 import java.util.Locale;
 
 /**
- * User-started foreground assistant. The orb stays visible while this service runs.
- * Speech recognition starts only after a deliberate tap on the orb or notification action.
+ * Always-on, locally processed English voice assistant.
+ *
+ * The user explicitly starts this microphone foreground service while NIDA
+ * is visible. Android keeps a persistent notification while Vosk listens.
+ * No audio is sent to an online speech-recognition provider.
  */
-public class VoiceAssistantService extends Service {
+public class VoiceAssistantService extends Service implements RecognitionListener {
     public static final String ACTION_START = "com.nida.ai.action.START";
     public static final String ACTION_STOP = "com.nida.ai.action.STOP";
     public static final String ACTION_TALK = "com.nida.ai.action.TALK";
     public static final String PREFS = "nida_assistant_state";
 
     private static final String CHANNEL_ID = "nida_voice_channel";
-    private static final int NOTIFICATION_ID = 4303;
+    private static final int NOTIFICATION_ID = 4404;
+    private static final int SAMPLE_RATE = 16000;
     private static volatile boolean running = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -51,14 +59,17 @@ public class VoiceAssistantService extends Service {
     private WindowManager windowManager;
     private WindowManager.LayoutParams orbParams;
     private NidaOrbView orb;
-    private SpeechRecognizer recognizer;
+
+    private Model model;
+    private Recognizer recognizer;
+    private SpeechService speechService;
     private TextToSpeech textToSpeech;
-    private PowerManager.WakeLock voiceWakeLock;
+    private PowerManager.WakeLock wakeLock;
 
     private boolean active = false;
-    private boolean listening = false;
-    private boolean ttsReady = false;
-    private Runnable listenTimeout;
+    private boolean modelLoading = false;
+    private long wakeUntil = 0L;
+    private long manualUntil = 0L;
 
     public static boolean isRunning(Context context) {
         return running;
@@ -70,8 +81,13 @@ public class VoiceAssistantService extends Service {
         createNotificationChannel();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
         textToSpeech = new TextToSpeech(getApplicationContext(), status -> {
-            ttsReady = status == TextToSpeech.SUCCESS;
-            if (ttsReady) textToSpeech.setLanguage(Locale.US);
+            if (status == TextToSpeech.SUCCESS && textToSpeech != null) {
+                int language = textToSpeech.setLanguage(Locale.US);
+                if (language == TextToSpeech.LANG_MISSING_DATA
+                        || language == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    saveDiagnostic("English text-to-speech voice is not installed.");
+                }
+            }
         });
     }
 
@@ -85,7 +101,7 @@ public class VoiceAssistantService extends Service {
         }
 
         if (ACTION_TALK.equals(action)) {
-            beginVoiceCapture();
+            armManualCommand();
             return START_NOT_STICKY;
         }
 
@@ -93,19 +109,19 @@ public class VoiceAssistantService extends Service {
 
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
-            saveDiagnostic("Microphone permission is missing. Open NIDA and allow the microphone.");
+            saveDiagnostic("NIDA microphone permission is missing. Allow 'While using the app'.");
             stopSelf();
             return START_NOT_STICKY;
         }
 
         if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(this)) {
-            saveDiagnostic("Floating bubble permission is missing. Allow NIDA to appear on top of other apps.");
+            saveDiagnostic("Floating bubble permission is missing. Allow NIDA to appear over other apps.");
             stopSelf();
             return START_NOT_STICKY;
         }
 
         try {
-            Notification notification = buildNotification("Assistant is starting…");
+            Notification notification = buildNotification("Starting offline English voice engine…");
             if (Build.VERSION.SDK_INT >= 29) {
                 startForeground(NOTIFICATION_ID, notification,
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
@@ -113,30 +129,124 @@ public class VoiceAssistantService extends Service {
                 startForeground(NOTIFICATION_ID, notification);
             }
         } catch (SecurityException | IllegalStateException error) {
-            saveDiagnostic("Android blocked the foreground service: " + error.getClass().getSimpleName());
+            saveDiagnostic("Android blocked the microphone foreground service: "
+                    + error.getClass().getSimpleName() + ". Start NIDA while its screen is open.");
             stopSelf();
             return START_NOT_STICKY;
         }
 
         active = true;
         running = true;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("running", true).apply();
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putBoolean("running", true)
+                .putString("model_status", "Loading offline English model…")
+                .apply();
+
+        acquireWakeLock();
 
         if (!showOrb()) {
-            saveDiagnostic("NIDA could not create the floating bubble. Check Display over other apps.");
-            updateNotification("Bubble unavailable — check overlay permission");
+            saveDiagnostic("Assistant service started, but the floating bubble could not be shown. Check overlay permission.");
+            updateNotification("Bubble unavailable — check floating permission");
         } else {
-            setOrbState(NidaOrbView.READY);
-            updateNotification("Ready. Tap the N bubble to speak.");
-            saveDiagnostic("NIDA is ready. Tap the floating N bubble to give a command.");
+            setOrbState(NidaOrbView.WORKING);
+            updateNotification("Loading offline English voice model…");
         }
 
-        // Do not keep SpeechRecognizer open while idle. A tap starts one bounded session.
+        loadOfflineModel();
         return START_NOT_STICKY;
     }
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void acquireWakeLock() {
+        try {
+            PowerManager manager = (PowerManager) getSystemService(POWER_SERVICE);
+            if (manager == null) return;
+            if (wakeLock == null) {
+                wakeLock = manager.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK, "NIDA:OfflineVoiceRecognition");
+                wakeLock.setReferenceCounted(false);
+            }
+            if (!wakeLock.isHeld()) wakeLock.acquire();
+        } catch (Exception error) {
+            saveDiagnostic("CPU wake lock unavailable: " + error.getClass().getSimpleName());
+        }
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Exception ignored) { }
+    }
+
+    private void loadOfflineModel() {
+        if (!active || modelLoading || model != null) return;
+        modelLoading = true;
+
+        try {
+            String[] assets = getAssets().list("model-en-us");
+            if (assets == null || assets.length == 0) {
+                modelLoading = false;
+                reportError("Offline speech model is missing from this APK. Reinstall the full NIDA 0.4.0 build.");
+                return;
+            }
+
+            saveDiagnostic("Preparing the offline English model. First launch may take a little time.");
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("model_status", "Preparing local model files…").apply();
+
+            StorageService.unpack(
+                    getApplicationContext(),
+                    "model-en-us",
+                    "model",
+                    loaded -> {
+                        modelLoading = false;
+                        if (!active) {
+                            try { loaded.close(); } catch (Exception ignored) { }
+                            return;
+                        }
+                        model = loaded;
+                        startVoskRecognition();
+                    },
+                    exception -> {
+                        modelLoading = false;
+                        reportError("Could not load the offline model: " + exception.getMessage());
+                    }
+            );
+        } catch (IOException | RuntimeException error) {
+            modelLoading = false;
+            reportError("Offline model setup failed: " + error.getClass().getSimpleName()
+                    + " — " + error.getMessage());
+        }
+    }
+
+    private void startVoskRecognition() {
+        if (!active || model == null) return;
+        stopVoskRecognition();
+
+        try {
+            recognizer = new Recognizer(model, SAMPLE_RATE);
+            recognizer.setWords(false);
+            recognizer.setPartialWords(false);
+
+            speechService = new SpeechService(recognizer, (float) SAMPLE_RATE);
+            boolean started = speechService.startListening(this);
+            if (!started) {
+                throw new IOException("Vosk microphone listener did not start.");
+            }
+
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("model_status", "Offline English model ready").apply();
+            saveDiagnostic("NIDA is listening locally. Say: Hey NIDA, open WhatsApp.");
+            setOrbState(NidaOrbView.READY);
+            updateNotification("Offline listening is ON. Say “Hey NIDA” + a command.");
+        } catch (IOException | RuntimeException error) {
+            stopVoskRecognition();
+            reportError("Could not start local microphone capture: "
+                    + error.getClass().getSimpleName() + " — " + error.getMessage());
+        }
     }
 
     private boolean showOrb() {
@@ -150,27 +260,26 @@ public class VoiceAssistantService extends Service {
                     : WindowManager.LayoutParams.TYPE_PHONE;
 
             orbParams = new WindowManager.LayoutParams(
-                    dp(68),
-                    dp(68),
-                    type,
+                    dp(68), dp(68), type,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                     PixelFormat.TRANSLUCENT);
             orbParams.gravity = Gravity.TOP | Gravity.LEFT;
-            Rect bounds = new Rect();
+
+            Rect bounds;
             if (Build.VERSION.SDK_INT >= 30) {
-                android.view.WindowMetrics metrics = windowManager.getCurrentWindowMetrics();
-                bounds = metrics.getBounds();
+                bounds = windowManager.getCurrentWindowMetrics().getBounds();
             } else {
-                bounds.set(0, 0, getResources().getDisplayMetrics().widthPixels,
+                bounds = new Rect(0, 0,
+                        getResources().getDisplayMetrics().widthPixels,
                         getResources().getDisplayMetrics().heightPixels);
             }
             orbParams.x = Math.max(dp(8), bounds.width() - dp(84));
             orbParams.y = Math.max(dp(120), bounds.height() / 2 - dp(34));
 
             orb.setOnTouchListener(new View.OnTouchListener() {
-                private float downRawX;
-                private float downRawY;
+                private float downX;
+                private float downY;
                 private int startX;
                 private int startY;
                 private boolean moved;
@@ -179,30 +288,31 @@ public class VoiceAssistantService extends Service {
                 public boolean onTouch(View view, MotionEvent event) {
                     switch (event.getAction()) {
                         case MotionEvent.ACTION_DOWN:
-                            downRawX = event.getRawX();
-                            downRawY = event.getRawY();
+                            downX = event.getRawX();
+                            downY = event.getRawY();
                             startX = orbParams.x;
                             startY = orbParams.y;
                             moved = false;
                             return true;
 
                         case MotionEvent.ACTION_MOVE:
-                            float dx = event.getRawX() - downRawX;
-                            float dy = event.getRawY() - downRawY;
+                            float dx = event.getRawX() - downX;
+                            float dy = event.getRawY() - downY;
                             if (Math.abs(dx) > dp(6) || Math.abs(dy) > dp(6)) moved = true;
                             if (moved) {
-                                int maxX = Math.max(0, getResources().getDisplayMetrics().widthPixels - dp(68));
-                                int maxY = Math.max(0, getResources().getDisplayMetrics().heightPixels - dp(68));
+                                int maxX = Math.max(0,
+                                        getResources().getDisplayMetrics().widthPixels - dp(68));
+                                int maxY = Math.max(0,
+                                        getResources().getDisplayMetrics().heightPixels - dp(68));
                                 orbParams.x = clamp(startX + Math.round(dx), 0, maxX);
                                 orbParams.y = clamp(startY + Math.round(dy), 0, maxY);
-                                try {
-                                    windowManager.updateViewLayout(orb, orbParams);
-                                } catch (Exception ignored) { }
+                                try { windowManager.updateViewLayout(orb, orbParams); }
+                                catch (Exception ignored) { }
                             }
                             return true;
 
                         case MotionEvent.ACTION_UP:
-                            if (!moved) beginVoiceCapture();
+                            if (!moved) armManualCommand();
                             return true;
 
                         case MotionEvent.ACTION_CANCEL:
@@ -217,7 +327,8 @@ public class VoiceAssistantService extends Service {
         } catch (Exception error) {
             orb = null;
             orbParams = null;
-            saveDiagnostic("Floating bubble error: " + error.getClass().getSimpleName());
+            saveDiagnostic("Floating bubble error: " + error.getClass().getSimpleName()
+                    + " — " + error.getMessage());
             return false;
         }
     }
@@ -228,9 +339,8 @@ public class VoiceAssistantService extends Service {
 
     private void removeOrb() {
         if (orb != null && windowManager != null) {
-            try {
-                windowManager.removeView(orb);
-            } catch (Exception ignored) { }
+            try { windowManager.removeView(orb); }
+            catch (Exception ignored) { }
         }
         orb = null;
         orbParams = null;
@@ -243,8 +353,8 @@ public class VoiceAssistantService extends Service {
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "NIDA floating assistant", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Shows when the NIDA floating assistant is active.");
+                    CHANNEL_ID, "NIDA offline voice assistant", NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription("Visible status while NIDA locally listens for the wake phrase.");
             channel.setShowBadge(false);
             NotificationManager manager = getSystemService(NotificationManager.class);
             if (manager != null) manager.createNotificationChannel(channel);
@@ -271,13 +381,13 @@ public class VoiceAssistantService extends Service {
                 : new Notification.Builder(this);
 
         builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("NIDA assistant is active")
+                .setContentTitle("NIDA offline assistant is active")
                 .setContentText(message)
                 .setContentIntent(content)
                 .setCategory(Notification.CATEGORY_SERVICE)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .addAction(android.R.drawable.ic_btn_speak_now, "Talk", talk)
+                .addAction(android.R.drawable.ic_btn_speak_now, "Listen now", talk)
                 .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", stop);
         return builder.build();
     }
@@ -294,277 +404,199 @@ public class VoiceAssistantService extends Service {
                 .putString("last_diagnostic", message).apply();
     }
 
-    private void acquireVoiceWakeLock() {
+    private String parseVoskText(String json, String field) {
         try {
-            PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
-            if (power == null) return;
-            if (voiceWakeLock == null) {
-                voiceWakeLock = power.newWakeLock(
-                        PowerManager.PARTIAL_WAKE_LOCK, "NIDA:VoiceCapture");
-                voiceWakeLock.setReferenceCounted(false);
-            }
-            if (!voiceWakeLock.isHeld()) voiceWakeLock.acquire(25000L);
+            return new JSONObject(json == null ? "{}" : json).optString(field, "").trim();
         } catch (Exception error) {
-            saveDiagnostic("Wake lock unavailable: " + error.getClass().getSimpleName());
+            return "";
         }
     }
 
-    private void releaseVoiceWakeLock() {
-        try {
-            if (voiceWakeLock != null && voiceWakeLock.isHeld()) {
-                voiceWakeLock.release();
-            }
-        } catch (Exception ignored) { }
+    private String normalize(String text) {
+        return text == null ? "" : text.toLowerCase(Locale.US)
+                .replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
     }
 
-    private void beginVoiceCapture() {
+    private void armManualCommand() {
         if (!active) return;
-        if (listening) {
-            cancelVoiceCapture();
+        if (model == null || speechService == null) {
+            updateNotification("Offline voice engine is still loading…");
+            speak("NIDA is still loading.");
             return;
         }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
-                != PackageManager.PERMISSION_GRANTED) {
-            reportError("NIDA microphone permission is missing. Grant 'Allow only while using the app' in NIDA App info.");
-            return;
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            reportError("No Android speech-recognition provider is installed or enabled.");
-            return;
-        }
-
-        listening = true;
-        acquireVoiceWakeLock();
-        setOrbState(NidaOrbView.WORKING);
-        updateNotification("Checking microphone access…");
-        saveDiagnostic("Checking NIDA microphone access before starting speech recognition.");
-
-        if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
-        listenTimeout = () -> {
-            if (listening) {
-                listening = false;
-                cancelRecognizerOnly();
-                reportError("Microphone check or speech recognition timed out. Tap NIDA and retry.");
-            }
-        };
-        handler.postDelayed(listenTimeout, 22000L);
-
-        // First test RECORD_AUDIO directly from this microphone foreground service.
-        // This separates NIDA's permission from a third-party recognition-provider error.
-        new Thread(() -> {
-            String probe = NidaMicrophoneProbe.captureTest(getApplicationContext());
-            handler.post(() -> {
-                if (!active || !listening) return;
-
-                if (!probe.startsWith("NIDA_MIC_OK:")) {
-                    listening = false;
-                    if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
-                    reportError(probe);
-                    return;
-                }
-
-                saveDiagnostic(probe + "\\n" + NidaSpeechProvider.diagnostic(this));
-                startSpeechRecognition();
-            });
-        }, "NIDA-Microphone-Probe").start();
+        manualUntil = SystemClock.elapsedRealtime() + 12000L;
+        setOrbState(NidaOrbView.LISTENING);
+        updateNotification("Ready for your command for 12 seconds.");
+        saveDiagnostic("Manual command mode. Speak now.");
+        speak("I'm listening.");
     }
 
-    private void startSpeechRecognition() {
-        if (!active || !listening) return;
+    @Override
+    public void onPartialResult(String hypothesis) {
+        if (!active) return;
+        String partial = parseVoskText(hypothesis, "partial");
+        String normalized = normalize(partial);
+        if (normalized.isEmpty()) return;
 
-        try {
-            destroyRecognizer();
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-            recognizer.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle params) {
-                    setOrbState(NidaOrbView.LISTENING);
-                    updateNotification("Listening — speak your command now.");
-                    saveDiagnostic("NIDA microphone test passed. Listening in English now.");
-                }
-
-                @Override public void onBeginningOfSpeech() {
-                    setOrbState(NidaOrbView.LISTENING);
-                }
-
-                @Override public void onRmsChanged(float rmsdB) { }
-                @Override public void onBufferReceived(byte[] buffer) { }
-
-                @Override public void onEndOfSpeech() {
-                    setOrbState(NidaOrbView.WORKING);
-                    updateNotification("Processing your command…");
-                }
-
-                @Override public void onError(int error) {
-                    listening = false;
-                    releaseVoiceWakeLock();
-                    if (!active) return;
-                    reportError(speechError(error));
-                    destroyRecognizer();
-                }
-
-                @Override public void onResults(Bundle results) {
-                    listening = false;
-                    releaseVoiceWakeLock();
-                    if (!active) return;
-                    ArrayList<String> matches =
-                            results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (matches == null || matches.isEmpty() || matches.get(0).trim().isEmpty()) {
-                        reportError("I heard no words. Tap the bubble and try again.");
-                    } else {
-                        processCommand(matches.get(0));
-                    }
-                    destroyRecognizer();
-                }
-
-                @Override public void onPartialResults(Bundle partialResults) {
-                    ArrayList<String> partial = partialResults.getStringArrayList(
-                            SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (partial != null && !partial.isEmpty()) {
-                        saveDiagnostic("Hearing: " + partial.get(0));
-                    }
-                }
-
-                @Override public void onEvent(int eventType, Bundle params) { }
-            });
-
-            Intent request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            request.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
-            request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "en-US");
-            request.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
-            request.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-            request.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1600L);
-            request.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
-
+        if (normalized.contains("hey nida") || normalized.contains("hey needa")
+                || normalized.contains("hey neda") || manualUntil > SystemClock.elapsedRealtime()) {
             setOrbState(NidaOrbView.LISTENING);
-            updateNotification("Microphone ready — listening now.");
-            recognizer.startListening(request);
-        } catch (Exception error) {
-            listening = false;
-            destroyRecognizer();
-            reportError("Speech could not start: " + error.getClass().getSimpleName()
-                    + ". " + NidaSpeechProvider.diagnostic(this));
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("last_partial", partial).apply();
         }
     }
 
-    private String speechError(int error) {
-        switch (error) {
-            case SpeechRecognizer.ERROR_AUDIO: return "Microphone input error. Check microphone access.";
-            case SpeechRecognizer.ERROR_CLIENT: return "Speech service stopped. Tap the bubble and retry.";
-            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS:
-                return speechProviderPermissionError();
-            case SpeechRecognizer.ERROR_NETWORK: return "Speech service network error. Check your internet connection.";
-            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: return "Speech service timed out. Try again.";
-            case SpeechRecognizer.ERROR_NO_MATCH: return "I couldn't understand that. Speak a little slower.";
-            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "Speech service is busy. Wait a moment and retry.";
-            case SpeechRecognizer.ERROR_SERVER: return "Speech provider error. Try again.";
-            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "I didn't hear anything. Tap the bubble and try again.";
-            default: return "Speech recognition error " + error + ". Tap to retry.";
+    @Override
+    public void onResult(String hypothesis) {
+        if (!active) return;
+        String recognized = parseVoskText(hypothesis, "text");
+        if (recognized.isEmpty()) return;
+        handleRecognizedText(recognized);
+    }
+
+    @Override
+    public void onFinalResult(String hypothesis) {
+        if (!active) return;
+        String recognized = parseVoskText(hypothesis, "text");
+        if (!recognized.isEmpty()) handleRecognizedText(recognized);
+    }
+
+    @Override
+    public void onError(Exception error) {
+        if (!active) return;
+        reportError("Local microphone engine error: " + error.getClass().getSimpleName()
+                + " — " + error.getMessage());
+    }
+
+    @Override
+    public void onTimeout() {
+        if (active) {
+            setOrbState(NidaOrbView.READY);
+            updateNotification("Offline listening is ON. Say “Hey NIDA” + a command.");
         }
     }
 
-    private String speechProviderPermissionError() {
-        String provider = NidaSpeechProvider.displayName(this);
-        boolean providerMic = NidaSpeechProvider.hasMicrophonePermission(this);
-        String providerDetail = NidaSpeechProvider.diagnostic(this);
-        if (!providerMic) {
-            return "NIDA's direct microphone test passed, but the speech provider (" + provider
-                    + ") reports no microphone permission. Open NIDA → Speech provider settings, "
-                    + "then allow Microphone for that provider. 'While using the app' is sufficient. "
-                    + providerDetail;
+    private void handleRecognizedText(String original) {
+        String normalized = normalize(original);
+        if (normalized.isEmpty()) return;
+
+        if (normalized.equals("stop listening") || normalized.equals("stop assistant")
+                || normalized.equals("nida stop")) {
+            stopAssistant();
+            return;
         }
-        return "NIDA's direct microphone test passed, but Android's speech provider returned "
-                + "permission error 9. Check the phone-wide Microphone access switch and the "
-                + "speech provider app permission. " + providerDetail;
-    }
 
-    private void processCommand(String recognized) {
-        String heard = recognized == null ? "" : recognized.trim();
-        saveDiagnostic("Heard: " + heard);
-        setOrbState(NidaOrbView.WORKING);
-        updateNotification("Command: " + shorten(heard));
+        String[] wakePhrases = {
+                "hey nida", "hey needa", "hey neda", "hey neeta",
+                "okay nida", "ok nida", "nida"
+        };
 
-        String result = NidaCommandEngine.execute(this, heard);
-        saveDiagnostic("Heard: " + heard + "\nResult: " + result);
-        updateNotification(shorten(result));
-        speak(result);
+        String command = normalized;
+        boolean wakeDetected = false;
 
-        handler.postDelayed(() -> {
-            if (active && !listening) setOrbState(NidaOrbView.READY);
-        }, 1800L);
-    }
+        for (String wake : wakePhrases) {
+            if (normalized.equals(wake) || normalized.startsWith(wake + " ")) {
+                command = normalized.equals(wake)
+                        ? "" : normalized.substring(wake.length()).trim();
+                wakeDetected = true;
+                break;
+            }
+        }
 
-    private void speak(String text) {
-        if (ttsReady && textToSpeech != null && text != null && !text.isEmpty()) {
-            textToSpeech.speak(text, TextToSpeech.QUEUE_FLUSH, null, "NIDA_RESPONSE");
+        boolean manuallyArmed = SystemClock.elapsedRealtime() <= manualUntil;
+        boolean wakeArmed = SystemClock.elapsedRealtime() <= wakeUntil;
+
+        if (wakeDetected && command.isEmpty()) {
+            wakeUntil = SystemClock.elapsedRealtime() + 12000L;
+            manualUntil = 0L;
+            setOrbState(NidaOrbView.LISTENING);
+            saveDiagnostic("Wake phrase heard. Say your command now.");
+            updateNotification("Hey NIDA heard. Say your command now.");
+            speak("Yes?");
+            return;
+        }
+
+        if (wakeDetected || wakeArmed || manuallyArmed) {
+            wakeUntil = 0L;
+            manualUntil = 0L;
+            if (command.isEmpty()) command = normalized;
+            setOrbState(NidaOrbView.WORKING);
+
+            String result = NidaCommandEngine.execute(this, command);
+            saveDiagnostic("Heard: " + original + "\\nCommand: " + command + "\\nResult: " + result);
+            updateNotification(shorten(result));
+            speak(result);
+
+            handler.postDelayed(() -> {
+                if (active) setOrbState(NidaOrbView.READY);
+            }, 1800L);
+        } else {
+            // Ignore ordinary nearby speech. NIDA only executes after its wake phrase.
+            setOrbState(NidaOrbView.READY);
         }
     }
 
     private String shorten(String value) {
         if (value == null) return "";
-        return value.length() > 70 ? value.substring(0, 67) + "…" : value;
+        return value.length() > 72 ? value.substring(0, 69) + "…" : value;
     }
 
     private void reportError(String message) {
-        releaseVoiceWakeLock();
         saveDiagnostic(message);
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("model_status", "Error").apply();
         setOrbState(NidaOrbView.ERROR);
         updateNotification(message);
         speak(message);
-        handler.postDelayed(() -> {
-            if (active && !listening) setOrbState(NidaOrbView.READY);
-        }, 2200L);
     }
 
-    private void cancelVoiceCapture() {
-        listening = false;
-        releaseVoiceWakeLock();
-        if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
-        cancelRecognizerOnly();
-        setOrbState(NidaOrbView.READY);
-        updateNotification("Ready. Tap the N bubble to speak.");
-        saveDiagnostic("Voice input cancelled.");
+    private void speak(String message) {
+        if (textToSpeech == null || message == null || message.trim().isEmpty()) return;
+        try {
+            textToSpeech.speak(message, TextToSpeech.QUEUE_FLUSH, null, "NIDA_REPLY");
+        } catch (Exception ignored) { }
     }
 
-    private void cancelRecognizerOnly() {
-        if (recognizer != null) {
-            try { recognizer.cancel(); } catch (Exception ignored) { }
-            destroyRecognizer();
+    private void stopVoskRecognition() {
+        if (speechService != null) {
+            try { speechService.stop(); } catch (Exception ignored) { }
+            try { speechService.shutdown(); } catch (Exception ignored) { }
+            speechService = null;
         }
-    }
-
-    private void destroyRecognizer() {
         if (recognizer != null) {
-            try { recognizer.destroy(); } catch (Exception ignored) { }
+            try { recognizer.close(); } catch (Exception ignored) { }
             recognizer = null;
-        }
-        if (listenTimeout != null) {
-            handler.removeCallbacks(listenTimeout);
-            listenTimeout = null;
         }
     }
 
     private void stopAssistant() {
         active = false;
         running = false;
-        listening = false;
-        releaseVoiceWakeLock();
-        if (listenTimeout != null) handler.removeCallbacks(listenTimeout);
-        destroyRecognizer();
+        wakeUntil = 0L;
+        manualUntil = 0L;
+
+        stopVoskRecognition();
         removeOrb();
+        releaseWakeLock();
+
+        if (model != null) {
+            try { model.close(); } catch (Exception ignored) { }
+            model = null;
+        }
+
+        if (textToSpeech != null) {
+            try { textToSpeech.stop(); textToSpeech.shutdown(); }
+            catch (Exception ignored) { }
+            textToSpeech = null;
+        }
 
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putBoolean("running", false)
-                .putString("last_diagnostic", "NIDA assistant stopped.")
+                .putString("model_status", "Stopped")
+                .putString("last_diagnostic", "NIDA assistant stopped by the user.")
                 .apply();
 
-        if (textToSpeech != null) {
-            textToSpeech.stop();
-            textToSpeech.shutdown();
-            textToSpeech = null;
-        }
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
         else stopForeground(true);
         stopSelf();
@@ -574,16 +606,20 @@ public class VoiceAssistantService extends Service {
     public void onDestroy() {
         active = false;
         running = false;
-        listening = false;
-        releaseVoiceWakeLock();
-        handler.removeCallbacksAndMessages(null);
-        destroyRecognizer();
+        stopVoskRecognition();
         removeOrb();
+        releaseWakeLock();
+
+        if (model != null) {
+            try { model.close(); } catch (Exception ignored) { }
+            model = null;
+        }
         if (textToSpeech != null) {
-            textToSpeech.stop();
-            textToSpeech.shutdown();
+            try { textToSpeech.stop(); textToSpeech.shutdown(); }
+            catch (Exception ignored) { }
             textToSpeech = null;
         }
+
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putBoolean("running", false).apply();
         super.onDestroy();
