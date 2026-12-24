@@ -591,53 +591,44 @@ public class VoiceAssistantService extends Service {
     }
 
     private void handleRecognizedText(String original) {
-        String normalized = normalize(original);
+        NidaSpeechText.WakeResult wake = NidaSpeechText.detectWakePhrase(original);
+        String normalized = NidaSpeechText.normalize(original);
+        String command = wake.detected ? wake.command : normalized;
         if (normalized.isEmpty()) return;
 
-        if (normalized.equals("stop listening") || normalized.equals("stop assistant")
-                || normalized.equals("nida stop")) {
+        // Stop commands are allowed with or without the wake phrase.
+        if (command.equals("stop listening") || command.equals("stop assistant")
+                || command.equals("stop nida") || normalized.equals("stop listening")
+                || normalized.equals("stop assistant")) {
+            saveDiagnostic("Voice command: stop listening.");
             stopAssistant();
             return;
-        }
-
-        String[] wakePhrases = {
-                "hey nida", "hey needa", "hey need a", "hey neda", "hey neeta",
-                "hey nita", "hey nina", "okay nida", "okay neda", "ok nida", "nida"
-        };
-
-        String command = normalized;
-        boolean wakeDetected = false;
-
-        for (String wake : wakePhrases) {
-            if (normalized.equals(wake) || normalized.startsWith(wake + " ")) {
-                command = normalized.equals(wake)
-                        ? "" : normalized.substring(wake.length()).trim();
-                wakeDetected = true;
-                break;
-            }
         }
 
         boolean manuallyArmed = SystemClock.elapsedRealtime() <= manualUntil;
         boolean wakeArmed = SystemClock.elapsedRealtime() <= wakeUntil;
 
-        if (wakeDetected && command.isEmpty()) {
+        if (wake.detected && command.isEmpty()) {
             wakeUntil = SystemClock.elapsedRealtime() + 12000L;
             manualUntil = 0L;
             setOrbState(NidaOrbView.LISTENING);
-            saveDiagnostic("Wake phrase heard. Say your command now.");
-            updateNotification("Hey NIDA heard. Say your command now.");
+            saveDiagnostic("Wake phrase heard as: " + original
+                    + "\\nNow say the command, for example: open YouTube.");
+            updateNotification("NIDA heard you. Say your command now.");
             speak("Yes?");
             return;
         }
 
-        if (wakeDetected || wakeArmed || manuallyArmed) {
+        if (wake.detected || wakeArmed || manuallyArmed) {
             wakeUntil = 0L;
             manualUntil = 0L;
             if (command.isEmpty()) command = normalized;
             setOrbState(NidaOrbView.WORKING);
 
             String result = NidaCommandEngine.execute(this, command);
-            saveDiagnostic("Heard: " + original + "\\nCommand: " + command + "\\nResult: " + result);
+            saveDiagnostic("Heard: " + original
+                    + "\\nParsed command: " + command
+                    + "\\nResult: " + result);
             updateNotification(shorten(result));
             speak(result);
 
@@ -645,7 +636,9 @@ public class VoiceAssistantService extends Service {
                 if (active) setOrbState(NidaOrbView.READY);
             }, 1800L);
         } else {
-            // Ignore ordinary nearby speech. NIDA only executes after its wake phrase.
+            // Keep a useful transcript in diagnostics rather than silently discarding it.
+            saveDiagnostic("Heard: " + original
+                    + "\\nWaiting for the wake phrase “Hey NIDA”.");
             setOrbState(NidaOrbView.READY);
         }
     }
