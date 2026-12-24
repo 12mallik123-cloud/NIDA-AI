@@ -79,7 +79,7 @@ jobs:
             "HEY NEED A @HEY_NEED_A" \
             "OKAY NINA @OKAY_NINA" \
             > /tmp/nida-kws/keywords_raw.txt
-          python3 -m pip install --disable-pip-version-check "sherpa-onnx==2.0.4"
+          python3 -m pip install --disable-pip-version-check "sherpa-onnx==2.0.4" "sentencepiece>=0.2.0"
           sherpa-onnx-cli text2token \
             --tokens "$MODEL_DIR/tokens.txt" \
             --tokens-type bpe \
