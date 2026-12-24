@@ -13,15 +13,22 @@ import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Offline-first command parser. No cloud model or API key is required. */
+/**
+ * Offline-first command interpreter.
+ *
+ * It deliberately separates wake-word cleanup, intent detection, app-name
+ * normalization, and execution. Unknown sentences are never treated as app names.
+ */
 public final class NidaCommandEngine {
     private NidaCommandEngine() { }
 
     public static String execute(Context context, String rawInput) {
-        String text = normalize(rawInput);
-        if (text.isEmpty()) return "I didn't catch that. Tap NIDA and try again.";
+        String text = NidaSpeechText.stripWakePhrase(rawInput);
+        text = normalizeCommand(text);
+        if (text.isEmpty()) {
+            return "I heard the NIDA wake phrase, but no command followed. Try: open YouTube.";
+        }
 
-        text = removeWakePhrase(text);
         String[] parts = text.split("\\s+(?:and then|then|and)\\s+");
         String result = "";
         int count = Math.min(parts.length, 4);
@@ -33,20 +40,13 @@ public final class NidaCommandEngine {
         return result;
     }
 
-    private static String removeWakePhrase(String text) {
-        String[] prefixes = {"hey nida ", "hey needa ", "okay nida ", "ok nida ", "nida "};
-        for (String prefix : prefixes) {
-            if (text.startsWith(prefix)) return text.substring(prefix.length()).trim();
-        }
-        return text;
-    }
-
     private static String executeOne(Context context, String text) {
-        if (text.isEmpty()) return "I didn't catch a command.";
+        if (text.isEmpty()) return "I didn't hear the command. Please say it again.";
 
         AudioManager audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
 
-        Matcher volume = Pattern.compile("(?:set )?(?:the )?volume(?: level)?(?: to)? (\\d{1,3}) ?(?:percent|%)")
+        Matcher volume = Pattern.compile(
+                "(?:set )?(?:the )?volume(?: level)?(?: to)? (\\d{1,3}) ?(?:percent|%)")
                 .matcher(text);
         if (volume.matches()) {
             int percent = Math.max(0, Math.min(100, Integer.parseInt(volume.group(1))));
@@ -66,12 +66,14 @@ public final class NidaCommandEngine {
                     AudioManager.ADJUST_MUTE, AudioManager.FLAG_SHOW_UI);
             return "Media sound muted.";
         }
-        if (has(text, "volume up", "turn up volume", "increase volume", "make it louder", "louder")) {
+        if (has(text, "volume up", "turn up volume", "increase volume",
+                "make it louder", "louder", "turn the volume up")) {
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                     AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
             return "Volume increased.";
         }
-        if (has(text, "volume down", "turn down volume", "decrease volume", "make it quieter", "quieter")) {
+        if (has(text, "volume down", "turn down volume", "decrease volume",
+                "make it quieter", "quieter", "turn the volume down")) {
             audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
                     AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
             return "Volume decreased.";
@@ -108,17 +110,21 @@ public final class NidaCommandEngine {
             return accessibility("power", "Opening the power menu.");
         }
 
-        if (has(text, "open wifi settings", "open wi fi settings", "wifi settings", "wi fi settings")) {
+        if (has(text, "open wifi settings", "open wi fi settings",
+                "wifi settings", "wi fi settings")) {
             return openSettings(context, Settings.ACTION_WIFI_SETTINGS, "Opening Wi-Fi settings.");
         }
         if (has(text, "open bluetooth settings", "bluetooth settings")) {
-            return openSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS, "Opening Bluetooth settings.");
+            return openSettings(context, Settings.ACTION_BLUETOOTH_SETTINGS,
+                    "Opening Bluetooth settings.");
         }
         if (has(text, "open display settings", "display settings")) {
-            return openSettings(context, Settings.ACTION_DISPLAY_SETTINGS, "Opening display settings.");
+            return openSettings(context, Settings.ACTION_DISPLAY_SETTINGS,
+                    "Opening display settings.");
         }
         if (has(text, "open sound settings", "sound settings")) {
-            return openSettings(context, Settings.ACTION_SOUND_SETTINGS, "Opening sound settings.");
+            return openSettings(context, Settings.ACTION_SOUND_SETTINGS,
+                    "Opening sound settings.");
         }
         if (has(text, "open settings", "phone settings", "system settings")) {
             return openSettings(context, Settings.ACTION_SETTINGS, "Opening Settings.");
@@ -141,28 +147,40 @@ public final class NidaCommandEngine {
         }
 
         String appName = extractAppName(text);
-        if (appName.isEmpty()) return "Say the app name after the word open.";
+        if (appName.isEmpty()) {
+            return "I heard: “" + text + "”. I don't recognize that command yet. "
+                    + "Try: open YouTube, volume up, or go back.";
+        }
         return openInstalledApp(context, appName);
     }
 
     private static String extractAppName(String text) {
         String value = text;
         String[] prefixes = {
-                "please open ", "can you open ", "could you open ",
-                "open the app ", "open app ", "open the ", "open ",
-                "launch the app ", "launch app ", "launch the ", "launch ",
-                "start the app ", "start app ", "start the ", "start ",
-                "run the app ", "run app ", "run "
+                "could you please open ", "can you please open ", "would you please open ",
+                "could you open ", "can you open ", "would you open ",
+                "please open the app ", "please open app ", "please open ",
+                "open the application ", "open the app ", "open app ", "open the ",
+                "open ", "please launch ", "launch the application ", "launch the app ",
+                "launch app ", "launch the ", "launch ",
+                "please start ", "start the application ", "start the app ",
+                "start app ", "start the ", "start ",
+                "switch to ", "go to ", "show me ", "show "
         };
+
+        boolean foundAction = false;
         for (String prefix : prefixes) {
             if (value.startsWith(prefix)) {
                 value = value.substring(prefix.length()).trim();
+                foundAction = true;
                 break;
             }
         }
-        value = value.replaceAll("\\s+(please|for me)$", "").trim();
+        if (!foundAction) return "";
+
+        value = value.replaceAll("\\s+(please|for me|now|thank you)$", "").trim();
         value = value.replaceAll("\\s+(application|app)$", "").trim();
-        if (value.equals("my phone")) return "";
+        if (value.startsWith("the ")) value = value.substring(4).trim();
         return alias(value);
     }
 
@@ -171,23 +189,22 @@ public final class NidaCommandEngine {
         launcher.addCategory(Intent.CATEGORY_LAUNCHER);
 
         PackageManager pm = context.getPackageManager();
-        List<ResolveInfo> apps = pm.queryIntentActivities(launcher, PackageManager.MATCH_DEFAULT_ONLY);
+        List<ResolveInfo> apps = pm.queryIntentActivities(
+                launcher, PackageManager.MATCH_DEFAULT_ONLY);
+
         ResolveInfo best = null;
         int bestScore = 0;
 
         for (ResolveInfo info : apps) {
             if (info.activityInfo == null) continue;
-            String label = normalize(String.valueOf(info.loadLabel(pm)));
+            String label = normalizeApp(String.valueOf(info.loadLabel(pm)));
             String packageName = info.activityInfo.packageName.toLowerCase(Locale.US);
-            String simplePackage = packageName.substring(packageName.lastIndexOf('.') + 1)
-                    .replace('_', ' ').replace('-', ' ');
+            String simplePackage = normalizeApp(
+                    packageName.substring(packageName.lastIndexOf('.') + 1)
+                            .replace('_', ' ').replace('-', ' '));
 
-            int score = 0;
-            if (label.equals(wanted) || simplePackage.equals(wanted)) score = 100;
-            else if (label.startsWith(wanted) || simplePackage.startsWith(wanted)) score = 85;
-            else if (label.contains(wanted) || simplePackage.contains(wanted)) score = 75;
-            else if (wanted.contains(label) && label.length() >= 3) score = 60;
-
+            int score = scoreName(wanted, label);
+            score = Math.max(score, scoreName(wanted, simplePackage));
             if (score > bestScore) {
                 bestScore = score;
                 best = info;
@@ -195,18 +212,112 @@ public final class NidaCommandEngine {
         }
 
         if (best == null || bestScore < 60) {
-            return "I couldn't find an installed app named " + wanted + ".";
+            return "I couldn't match an installed app to “" + wanted
+                    + "”. Check the app name shown on your phone.";
         }
 
         Intent launch = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
-        if (launch == null) return "This app has no launch shortcut.";
+        if (launch == null) return "Android found the app, but it has no launch shortcut.";
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             context.startActivity(launch);
             return "Opening " + String.valueOf(best.loadLabel(pm)) + ".";
         } catch (Exception error) {
-            return "I couldn't open " + wanted + ".";
+            return "Android couldn't open " + wanted + ".";
         }
+    }
+
+    private static int scoreName(String wanted, String candidate) {
+        if (wanted.equals(candidate)) return 100;
+        if (candidate.startsWith(wanted) || wanted.startsWith(candidate)) return 86;
+        if (candidate.contains(wanted) || wanted.contains(candidate)) return 76;
+
+        int distance = levenshtein(wanted, candidate);
+        int maxLength = Math.max(wanted.length(), candidate.length());
+        if (maxLength >= 4 && distance <= 1) return 72;
+        if (maxLength >= 7 && distance <= 2) return 62;
+        return 0;
+    }
+
+    private static int levenshtein(String a, String b) {
+        int[][] d = new int[a.length() + 1][b.length() + 1];
+        for (int i = 0; i <= a.length(); i++) d[i][0] = i;
+        for (int j = 0; j <= b.length(); j++) d[0][j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            for (int j = 1; j <= b.length(); j++) {
+                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
+                d[i][j] = Math.min(Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1),
+                        d[i - 1][j - 1] + cost);
+            }
+        }
+        return d[a.length()][b.length()];
+    }
+
+    private static int levenshtein(String a, String b, boolean ignored) {
+        return levenshtein(a, b);
+    }
+
+    private static String normalizeApp(String value) {
+        return NidaSpeechText.normalize(value).trim();
+    }
+
+    private static String alias(String name) {
+        String q = normalizeApp(name);
+        switch (q) {
+            case "wa":
+            case "what app":
+            case "whats app":
+                return "whatsapp";
+            case "yt":
+            case "you tube":
+            case "you toob":
+                return "youtube";
+            case "google map":
+            case "maps":
+                return "google maps";
+            case "google chrome":
+                return "chrome";
+            case "tik tok":
+            case "tick tock":
+                return "tiktok";
+            case "face book":
+                return "facebook";
+            case "insta":
+                return "instagram";
+            case "photos":
+                return "gallery";
+            case "calculator app":
+                return "calculator";
+            default:
+                return q;
+        }
+    }
+
+    private static String clean(String value) {
+        return value.replace("please ", "").trim();
+    }
+
+    private static String normalizeCommand(String value) {
+        String normalized = NidaSpeechText.normalize(value);
+        // Trim conversational filler only at the beginning, not inside an app name.
+        String[] fillers = {"please ", "can you ", "could you ", "would you "};
+        for (String filler : fillers) {
+            if (normalized.startsWith(filler)) {
+                normalized = normalized.substring(filler.length()).trim();
+                break;
+            }
+        }
+        return normalized;
+    }
+
+    private static boolean has(String text, String... phrases) {
+        for (String phrase : phrases) {
+            if (text.equals(phrase) || text.startsWith(phrase + " ")
+                    || text.endsWith(" " + phrase) || text.contains(" " + phrase + " ")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String accessibility(String action, String success) {
@@ -226,38 +337,5 @@ public final class NidaCommandEngine {
         } catch (Exception error) {
             return "I couldn't open that Settings page.";
         }
-    }
-
-    private static String alias(String name) {
-        String q = normalize(name);
-        if (q.equals("wa") || q.equals("whats app")) return "whatsapp";
-        if (q.equals("yt")) return "youtube";
-        if (q.equals("google map")) return "google maps";
-        if (q.equals("maps")) return "google maps";
-        if (q.equals("google chrome")) return "chrome";
-        if (q.equals("tik tok")) return "tiktok";
-        if (q.equals("photos")) return "gallery";
-        if (q.equals("calculator app")) return "calculator";
-        return q;
-    }
-
-    private static String clean(String value) {
-        return value.replace("please ", "").trim();
-    }
-
-    private static String normalize(String value) {
-        return value == null ? "" : value.toLowerCase(Locale.US)
-                .replaceAll("[^a-z0-9% ]", " ")
-                .replaceAll("\\s+", " ").trim();
-    }
-
-    private static boolean has(String text, String... phrases) {
-        for (String phrase : phrases) {
-            if (text.equals(phrase) || text.startsWith(phrase + " ")
-                    || text.endsWith(" " + phrase) || text.contains(" " + phrase + " ")) {
-                return true;
-            }
-        }
-        return false;
     }
 }
