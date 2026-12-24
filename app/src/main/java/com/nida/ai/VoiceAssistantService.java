@@ -263,7 +263,7 @@ public class VoiceAssistantService extends Service {
             return;
         }
 
-        int bufferBytes = Math.max(minimum * 2, SAMPLE_RATE * 2);
+        int bufferBytes = Math.max(minimum * 2, 6400); // about 200 ms at 16 kHz mono PCM
         AudioRecord record = null;
 
         try {
