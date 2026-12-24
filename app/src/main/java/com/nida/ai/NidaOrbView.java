@@ -9,23 +9,31 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import android.graphics.Typeface;
-import android.graphics.DashPathEffect;
 import android.view.View;
 import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 
-/** Glossy animated NIDA orb with state-aware glow, orbital ring and breathing core. */
+/** Water-glass NIDA orb with a voice-reactive rainbow rim and fluid motion. */
 public class NidaOrbView extends View {
     public static final int READY = 0;
     public static final int LISTENING = 1;
     public static final int WORKING = 2;
     public static final int ERROR = 3;
 
+    private static final int[] RAINBOW = {
+            0xFFFF7EB6, 0xFFFFB66D, 0xFFFFE987, 0xFF75E4B4,
+            0xFF65D4FF, 0xFF8A9CFF, 0xFFCA8AFF, 0xFFFF7EB6
+    };
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float density;
     private int state = READY;
-    private float pulse = 0.25f;
+    private float pulse = 0.22f;
     private float rotation = 0f;
+    private float audioLevel = 0f;
+    private float smoothedAudio = 0f;
     private ValueAnimator pulseAnimator;
     private ValueAnimator rotationAnimator;
 
@@ -33,23 +41,24 @@ public class NidaOrbView extends View {
         super(context);
         density = getResources().getDisplayMetrics().density;
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-        setContentDescription("NIDA is ready. It listens for Hey NIDA. Drag to move.");
+        setContentDescription("NIDA water-glass assistant. Listening for Hey NIDA.");
 
         pulseAnimator = ValueAnimator.ofFloat(0f, 1f);
-        pulseAnimator.setDuration(1700L);
+        pulseAnimator.setDuration(1900L);
         pulseAnimator.setRepeatCount(ValueAnimator.INFINITE);
         pulseAnimator.setRepeatMode(ValueAnimator.REVERSE);
         pulseAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
         pulseAnimator.addUpdateListener(value -> {
             pulse = (float) value.getAnimatedValue();
+            smoothedAudio += (audioLevel - smoothedAudio) * 0.24f;
             invalidate();
         });
         pulseAnimator.start();
 
         rotationAnimator = ValueAnimator.ofFloat(0f, 360f);
-        rotationAnimator.setDuration(11000L);
+        rotationAnimator.setDuration(14000L);
         rotationAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        rotationAnimator.setInterpolator(new android.view.animation.LinearInterpolator());
+        rotationAnimator.setInterpolator(new LinearInterpolator());
         rotationAnimator.addUpdateListener(value -> {
             rotation = (float) value.getAnimatedValue();
             invalidate();
@@ -61,13 +70,13 @@ public class NidaOrbView extends View {
         state = next;
         switch (state) {
             case LISTENING:
-                setContentDescription("NIDA is listening for your command.");
+                setContentDescription("NIDA is listening. The rainbow ring reacts to your voice.");
                 break;
             case WORKING:
-                setContentDescription("NIDA is processing your command.");
+                setContentDescription("NIDA is thinking.");
                 break;
             case ERROR:
-                setContentDescription("NIDA encountered an error.");
+                setContentDescription("NIDA needs attention.");
                 break;
             default:
                 setContentDescription("NIDA is ready and listening for Hey NIDA.");
@@ -75,111 +84,136 @@ public class NidaOrbView extends View {
         invalidate();
     }
 
+    /** RMS input is normalized to 0..1 by the microphone service. */
+    public void setAudioLevel(float level) {
+        audioLevel = Math.max(0f, Math.min(1f, level));
+        postInvalidateOnAnimation();
+    }
+
     private int accent() {
         switch (state) {
-            case LISTENING: return 0xFFFFC85B;
-            case WORKING: return 0xFF77AFFF;
-            case ERROR: return 0xFFFF748A;
-            default: return 0xFF52E0CF;
+            case LISTENING: return 0xFF8DE9E1;
+            case WORKING: return 0xFF8AAEFF;
+            case ERROR: return 0xFFFF8798;
+            default: return 0xFF73DED2;
         }
     }
 
-    private int alpha(int color, int value) {
-        return (color & 0x00FFFFFF) | ((Math.max(0, Math.min(255, value)) & 0xFF) << 24);
+    private int alpha(int color, int amount) {
+        return (color & 0x00FFFFFF)
+                | ((Math.max(0, Math.min(255, amount)) & 0xFF) << 24);
+    }
+
+    private float dp(float value) {
+        return value * density;
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-
         float size = Math.min(getWidth(), getHeight());
-        if (size <= 0) return;
+        if (size <= 0f) return;
+
         float cx = getWidth() * 0.5f;
         float cy = getHeight() * 0.5f;
-        float radius = size * 0.305f;
+        float voice = state == LISTENING ? smoothedAudio : 0f;
+        float radius = size * (0.305f + voice * 0.012f);
         int color = accent();
 
-        // Soft ambient glow around the orb.
+        // Floating diffuse halo.
         paint.setStyle(Paint.Style.FILL);
-        paint.setShader(new RadialGradient(cx, cy, radius * (2.15f + pulse * 0.12f),
-                new int[]{alpha(color, (int) (54 + pulse * 36)), alpha(color, 15), 0x00101B2E},
-                new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(cx, cy, radius * 2.15f, paint);
+        paint.setShader(new RadialGradient(cx, cy, radius * (2.25f + pulse * 0.10f + voice * 0.24f),
+                new int[]{alpha(color, (int) (36 + pulse * 30 + voice * 80)),
+                        alpha(color, 12), 0x000A1727},
+                new float[]{0f, 0.46f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(cx, cy, radius * 2.25f, paint);
         paint.setShader(null);
 
-        // Slow orbiting elliptical rings.
+        // Slow orbital glass contour.
         canvas.save();
         canvas.rotate(rotation, cx, cy);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.15f * density);
-        paint.setColor(alpha(color, 88));
-        paint.setPathEffect(new DashPathEffect(new float[]{dp(4), dp(7)}, 0));
+        paint.setStrokeWidth(dp(1.1f));
+        paint.setColor(alpha(color, 65 + (int) (voice * 90)));
         canvas.drawOval(cx - radius * 1.55f, cy - radius * 0.78f,
                 cx + radius * 1.55f, cy + radius * 0.78f, paint);
-        paint.setPathEffect(null);
-        paint.setStrokeWidth(1.5f * density);
-        paint.setColor(alpha(color, 170));
-        canvas.drawCircle(cx + radius * 1.40f, cy, 3.5f * density, paint);
-        canvas.drawCircle(cx - radius * 1.40f, cy, 2.2f * density, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(alpha(color, 180));
+        canvas.drawCircle(cx + radius * 1.52f, cy, dp(2.6f + voice * 2f), paint);
+        canvas.drawCircle(cx - radius * 1.52f, cy, dp(1.8f), paint);
         canvas.restore();
 
-        // Outer glass shell.
+        // Water-like translucent shell.
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new RadialGradient(
-                cx - radius * 0.38f, cy - radius * 0.47f, radius * 2.0f,
-                new int[]{0xFF536F94, 0xFF263E60, 0xFF111D32},
-                new float[]{0f, 0.42f, 1f}, Shader.TileMode.CLAMP));
+                cx - radius * 0.38f, cy - radius * 0.48f, radius * 1.85f,
+                new int[]{0xCCFFFFFF, 0xA45C92B7, 0xA025567A, 0xDD0C203A},
+                new float[]{0f, 0.22f, 0.68f, 1f},
+                Shader.TileMode.CLAMP));
         canvas.drawCircle(cx, cy, radius, paint);
         paint.setShader(null);
 
-        // Thin luminous rim.
+        // Rainbow ring: rotates and expands subtly with incoming speech.
+        canvas.save();
+        canvas.rotate(rotation * 0.42f, cx, cy);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.7f * density);
-        paint.setShader(new LinearGradient(
-                cx - radius, cy - radius, cx + radius, cy + radius,
-                new int[]{0xCCFFFFFF, alpha(color, 220), 0x447FA6D0},
+        paint.setStrokeWidth(dp(2.0f + voice * 3.2f));
+        paint.setShader(new SweepGradient(cx, cy, RAINBOW, null));
+        paint.setAlpha(state == LISTENING ? (int) (150 + voice * 105) : 145);
+        canvas.drawCircle(cx, cy, radius + dp(4f + voice * 3f), paint);
+        paint.setShader(null);
+        canvas.restore();
+
+        // A fine glass highlight around the edge.
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(dp(1.0f));
+        paint.setShader(new LinearGradient(cx - radius, cy - radius,
+                cx + radius, cy + radius,
+                new int[]{0xDFFFFFFF, alpha(color, 170), 0x6684A8C8, 0xBFFFFFFF},
                 null, Shader.TileMode.CLAMP));
-        canvas.drawCircle(cx, cy, radius - 1f * density, paint);
+        canvas.drawCircle(cx, cy, radius, paint);
         paint.setShader(null);
 
-        // Internal glossy highlight.
+        // Fluid inner glow that follows the microphone energy.
+        float waveRadius = radius * (0.82f + voice * 0.10f + pulse * 0.025f);
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new RadialGradient(
-                cx - radius * 0.34f, cy - radius * 0.54f, radius * 0.95f,
-                new int[]{0x66FFFFFF, 0x22FFFFFF, 0x00FFFFFF},
-                new float[]{0f, 0.34f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(cx, cy, radius * 0.97f, paint);
+                cx - radius * 0.23f + (float) Math.sin(rotation * Math.PI / 180) * radius * 0.06f,
+                cy - radius * 0.28f,
+                waveRadius,
+                new int[]{alpha(0xFFFFFFFF, 90), alpha(0xFF8EEBE4, 56),
+                        alpha(0xFF5AA6E8, 36), 0x00305B86},
+                null, Shader.TileMode.CLAMP));
+        canvas.drawCircle(cx, cy, radius * 0.98f, paint);
         paint.setShader(null);
 
-        // Small curved reflection at the top-left.
+        // Curved water reflection.
         Path reflection = new Path();
-        reflection.moveTo(cx - radius * 0.55f, cy - radius * 0.33f);
-        reflection.cubicTo(cx - radius * 0.37f, cy - radius * 0.88f,
-                cx + radius * 0.12f, cy - radius * 0.87f,
-                cx + radius * 0.39f, cy - radius * 0.53f);
+        reflection.moveTo(cx - radius * 0.56f, cy - radius * 0.31f);
+        reflection.cubicTo(cx - radius * 0.42f, cy - radius * 0.88f,
+                cx + radius * 0.16f, cy - radius * 0.91f,
+                cx + radius * 0.47f, cy - radius * 0.45f);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(2.4f * density);
         paint.setStrokeCap(Paint.Cap.ROUND);
-        paint.setColor(0x77FFFFFF);
+        paint.setStrokeWidth(dp(2.6f));
+        paint.setColor(0xAFFFFFFF);
         canvas.drawPath(reflection, paint);
 
-        // Inner audio halo / state ring.
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth((2.0f + pulse * 1.2f) * density);
-        paint.setColor(alpha(color, (int) (140 + pulse * 75)));
-        canvas.drawCircle(cx, cy, radius * (0.69f + pulse * 0.035f), paint);
-
-        // Core.
+        // Small moving bubbles / specular dots.
         paint.setStyle(Paint.Style.FILL);
-        paint.setShader(new RadialGradient(cx - radius * 0.10f, cy - radius * 0.16f,
-                radius * 0.78f,
-                new int[]{0xFF243C5D, 0xFF132640, 0xFF0B1729},
-                new float[]{0f, 0.68f, 1f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(cx, cy, radius * 0.66f, paint);
+        paint.setColor(0x99FFFFFF);
+        canvas.drawCircle(cx - radius * 0.52f, cy + radius * 0.25f,
+                dp(2.4f + pulse * 1.5f), paint);
+        canvas.drawCircle(cx + radius * 0.42f, cy - radius * 0.18f,
+                dp(1.5f + voice * 2.2f), paint);
+
+        // Monogram, softly lit from behind.
+        paint.setStyle(Paint.Style.FILL);
+        paint.setShader(new RadialGradient(cx, cy, radius * 0.72f,
+                new int[]{alpha(color, 60), 0x00223852},
+                null, Shader.TileMode.CLAMP));
+        canvas.drawCircle(cx, cy, radius * 0.7f, paint);
         paint.setShader(null);
-
-        // NIDA monogram.
-        paint.setStyle(Paint.Style.FILL);
         paint.setColor(Color.WHITE);
         paint.setTypeface(Typeface.create("sans-serif-rounded", Typeface.BOLD));
         paint.setTextAlign(Paint.Align.CENTER);
@@ -188,20 +222,16 @@ public class NidaOrbView extends View {
         float baseline = cy - (fm.ascent + fm.descent) * 0.5f;
         canvas.drawText("N", cx, baseline, paint);
 
-        // Tiny live-state indicator.
-        paint.setColor(color);
+        // State jewel.
+        paint.setColor(state == ERROR ? 0xFFFF8293 : color);
         paint.setStyle(Paint.Style.FILL);
-        canvas.drawCircle(cx + radius * 0.49f, cy + radius * 0.52f,
-                radius * 0.085f, paint);
+        canvas.drawCircle(cx + radius * 0.48f, cy + radius * 0.53f,
+                dp(4.2f + voice * 2.5f), paint);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(1.1f * density);
-        paint.setColor(0xAAFFFFFF);
-        canvas.drawCircle(cx + radius * 0.49f, cy + radius * 0.52f,
-                radius * 0.085f, paint);
-    }
-
-    private float dp(float value) {
-        return value * density;
+        paint.setStrokeWidth(dp(1.15f));
+        paint.setColor(0xBFFFFFFF);
+        canvas.drawCircle(cx + radius * 0.48f, cy + radius * 0.53f,
+                dp(4.2f + voice * 2.5f), paint);
     }
 
     @Override
