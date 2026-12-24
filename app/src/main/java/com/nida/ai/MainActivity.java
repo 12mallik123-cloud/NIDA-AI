@@ -25,7 +25,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** NIDA AI v0.5 — glass interface, wake-phrase diagnostics and permission setup. */
+/** NIDA AI v0.7 — liquid glass interface, wake-phrase diagnostics and permission setup. */
 public class MainActivity extends Activity {
     private static final int REQ_MIC = 6101;
     private static final int REQ_NOTIFICATIONS = 6102;
@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
         TextView brandTitle = text("NIDA", 27, Color.WHITE, true);
         brandTitle.setLetterSpacing(0.14f);
         brand.addView(brandTitle, full());
-        brand.addView(text("VOICE INTELLIGENCE", 9, 0xFF8CA8C8, true), full());
+        brand.addView(text("OFFLINE VOICE AGENT", 9, 0xFF8CA8C8, true), full());
         header.addView(brand, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(pill("ON-DEVICE", 0xFF8BE6D9));
@@ -186,22 +186,19 @@ public class MainActivity extends Activity {
         LinearLayout hero = glassCard(32, 19);
         hero.setBackground(rounded(new int[]{0xE8273D58, 0xE716293F, 0xEE0B1727},
                 0x665A80A7, 32));
-        hero.addView(text("YOUR VOICE. YOUR PHONE.", 10, 0xFF8CE6DA, true), full());
-        gap(hero, 8);
-
-        TextView headline = text("Just say it.", 31, Color.WHITE, true);
+        TextView headline = text("Your voice.\nYour phone.", 28, Color.WHITE, true);
         headline.setGravity(Gravity.CENTER);
         hero.addView(headline, full());
-        TextView subtitle = text("Talk naturally. NIDA takes action.", 12, 0xFFB5C9DE, false);
+        TextView subtitle = text("Private. Local. Ready.", 11, 0xFF8CE6DA, true);
         subtitle.setGravity(Gravity.CENTER);
         hero.addView(subtitle, full());
-        gap(hero, 4);
+        gap(hero, 2);
 
         LinearLayout orbStage = new LinearLayout(this);
         orbStage.setGravity(Gravity.CENTER);
         orbStage.setPadding(0, dp(2), 0, dp(2));
         heroOrb = new NidaOrbView(this);
-        orbStage.addView(heroOrb, new LinearLayout.LayoutParams(dp(212), dp(212)));
+        orbStage.addView(heroOrb, new LinearLayout.LayoutParams(dp(232), dp(232)));
         hero.addView(orbStage, full());
 
         stateLabel = text("●  ASSISTANT IS OFF", 10, 0xFFFFC977, true);
@@ -215,7 +212,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(54)));
         gap(hero, 9);
 
-        TextView hint = text("“Hey NIDA, open YouTube”", 11, 0xFFA9C1DE, false);
+        TextView hint = text("Say  “Hey NIDA”  +  your command", 10, 0xFFA9C1DE, false);
         hint.setGravity(Gravity.CENTER);
         hero.addView(hint, full());
         page.addView(hero, full());
@@ -243,9 +240,9 @@ public class MainActivity extends Activity {
         gap(commands, 11);
         addCommandRow(commands, "OPEN YOUTUBE", "OPEN WHATSAPP");
         gap(commands, 7);
-        addCommandRow(commands, "VOLUME UP", "GO BACK");
+        addCommandRow(commands, "VOLUME UP", "VOLUME DOWN");
         gap(commands, 7);
-        addCommandRow(commands, "SCROLL DOWN", "OPEN SETTINGS");
+        addCommandRow(commands, "GO HOME", "PAUSE MEDIA");
         page.addView(commands, full());
 
         gap(page, 14);
@@ -335,7 +332,37 @@ public class MainActivity extends Activity {
         chip.setPadding(dp(7), dp(5), dp(7), dp(5));
         chip.setBackground(rounded(new int[]{0xCC1B304C, 0xCC122136},
                 0x443C5A7E, 13));
+        chip.setClickable(true);
+        chip.setFocusable(true);
+        chip.setOnClickListener(v -> runQuickCommand(label));
         return chip;
+    }
+
+    private void runQuickCommand(String label) {
+        if (!VoiceAssistantService.isRunning(this)) {
+            Toast.makeText(this, "Start NIDA first to use quick commands.",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String command;
+        switch (label) {
+            case "OPEN YOUTUBE": command = "open youtube"; break;
+            case "OPEN WHATSAPP": command = "open whatsapp"; break;
+            case "VOLUME UP": command = "volume up"; break;
+            case "VOLUME DOWN": command = "volume down"; break;
+            case "GO HOME": command = "go home"; break;
+            case "PAUSE MEDIA": command = "pause media"; break;
+            default: return;
+        }
+        Intent action = new Intent(this, VoiceAssistantService.class);
+        action.setAction(VoiceAssistantService.ACTION_COMMAND);
+        action.putExtra(VoiceAssistantService.EXTRA_COMMAND, command);
+        try {
+            startService(action);
+        } catch (RuntimeException error) {
+            Toast.makeText(this, "NIDA could not run this quick command.",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void toggleAssistant() {

@@ -8,6 +8,7 @@ import android.content.pm.ResolveInfo;
 import android.media.AudioManager;
 import android.provider.AlarmClock;
 import android.provider.Settings;
+import android.view.KeyEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -89,6 +90,19 @@ public final class NidaCommandEngine {
                 audio.setStreamVolume(AudioManager.STREAM_MUSIC,
                         Math.round(max * intent.number / 100f), AudioManager.FLAG_SHOW_UI);
                 return "Media volume set to " + intent.number + " percent.";
+
+
+            case MEDIA_PLAY:
+                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PLAY, "Sending media play command.");
+
+            case MEDIA_PAUSE:
+                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PAUSE, "Sending media pause command.");
+
+            case MEDIA_NEXT:
+                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_NEXT, "Sending next-track command.");
+
+            case MEDIA_PREVIOUS:
+                return dispatchMediaKey(audio, KeyEvent.KEYCODE_MEDIA_PREVIOUS, "Sending previous-track command.");
 
             case MUTE:
                 audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
@@ -198,8 +212,8 @@ public final class NidaCommandEngine {
                 return searchYouTube(context, intent.value);
 
             case HELP:
-                return "I can open apps, change media volume, navigate, scroll, read visible text, "
-                        + "tap or type on screen, set alarms and timers, check battery, and search the web.";
+                return "I can open apps, control volume and media playback, navigate, scroll, read visible text on request, "
+                        + "tap or type on screen, set alarms and timers, check battery, and search.";
 
             case REPEAT_LAST:
                 return "There is no previous command to repeat.";
@@ -207,6 +221,19 @@ public final class NidaCommandEngine {
             case UNKNOWN:
             default:
                 return unknownMessage(intent.value);
+        }
+    }
+
+    private static String dispatchMediaKey(AudioManager audio, int keyCode, String message) {
+        if (audio == null) return "The media controller is unavailable.";
+        try {
+            long now = android.os.SystemClock.uptimeMillis();
+            audio.dispatchMediaKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
+            audio.dispatchMediaKeyEvent(new KeyEvent(now, android.os.SystemClock.uptimeMillis(),
+                    KeyEvent.ACTION_UP, keyCode, 0));
+            return message;
+        } catch (RuntimeException error) {
+            return "Android could not send the media control command.";
         }
     }
 

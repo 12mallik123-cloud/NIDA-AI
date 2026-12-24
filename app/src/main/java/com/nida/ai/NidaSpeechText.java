@@ -111,7 +111,10 @@ public final class NidaSpeechText {
                 || word.equals("click") || word.equals("press")
                 || word.equals("type") || word.equals("read")
                 || word.equals("lock") || word.equals("capture")
-                || word.equals("create") || word.equals("stop")) {
+                || word.equals("create") || word.equals("stop")
+                || word.equals("play") || word.equals("pause")
+                || word.equals("resume") || word.equals("next")
+                || word.equals("previous") || word.equals("skip")) {
             return true;
         }
         return false;

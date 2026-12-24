@@ -27,7 +27,14 @@ public class NidaOrbView extends View {
             0xFF65D4FF, 0xFF8A9CFF, 0xFFCA8AFF, 0xFFFF7EB6
     };
 
+    private static final float[] BUBBLE_X = {-0.40f, 0.18f, 0.53f};
+    private static final float[] BUBBLE_Y = {0.43f, 0.58f, 0.32f};
+
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path orbClipPath = new Path();
+    private final Path liquidPath = new Path();
+    private final Path ripplePath = new Path();
+    private final Path reflectionPath = new Path();
     private final float density;
     private int state = READY;
     private float pulse = 0.22f;
@@ -153,6 +160,65 @@ public class NidaOrbView extends View {
         canvas.drawCircle(cx, cy, radius, paint);
         paint.setShader(null);
 
+        // A moving liquid surface inside the glass sphere.
+        orbClipPath.reset();
+        orbClipPath.addCircle(cx, cy, radius * 0.985f, Path.Direction.CW);
+        canvas.save();
+        canvas.clipPath(orbClipPath);
+        float phase = (float) (rotation * Math.PI / 180.0);
+        float surface = cy + radius * (0.28f - voice * 0.22f);
+        float amplitude = radius * (0.025f + voice * 0.12f);
+        liquidPath.reset();
+        liquidPath.moveTo(cx - radius, cy + radius);
+        liquidPath.lineTo(cx - radius, surface);
+        liquidPath.cubicTo(cx - radius * 0.55f, surface - amplitude,
+                cx + radius * 0.18f, surface + amplitude * 0.85f,
+                cx + radius, surface - amplitude * 0.45f);
+        liquidPath.lineTo(cx + radius, cy + radius);
+        liquidPath.close();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setShader(new LinearGradient(cx, surface - radius * 0.1f,
+                cx, cy + radius, new int[]{
+                alpha(0xFF8DE9E1, 28 + (int) (voice * 66)),
+                alpha(0xFF77B9FF, 42 + (int) (voice * 72)),
+                alpha(0xFFB88AFF, 52 + (int) (voice * 58))
+        }, null, Shader.TileMode.CLAMP));
+        canvas.drawPath(liquidPath, paint);
+        paint.setShader(null);
+
+        ripplePath.reset();
+        float rippleY = surface + radius * 0.13f;
+        ripplePath.moveTo(cx - radius * 0.86f, rippleY);
+        ripplePath.cubicTo(cx - radius * 0.42f,
+                rippleY - amplitude * 0.72f,
+                cx + radius * 0.34f,
+                rippleY + amplitude * 0.55f,
+                cx + radius * 0.86f, rippleY - amplitude * 0.28f);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeWidth(dp(1.4f + voice * 1.1f));
+        paint.setColor(alpha(0xFFFFFFFF, 65 + (int) (voice * 95)));
+        canvas.drawPath(ripplePath, paint);
+
+        // Three subtle bubbles drift upward at different phases.
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(alpha(0xFFFFFFFF, 78 + (int) (voice * 72)));
+        for (int i = 0; i < BUBBLE_X.length; i++) {
+            float drift = (float) Math.sin(phase * 0.8f + i * 2.1f);
+            float bx = cx + radius * (BUBBLE_X[i] + drift * 0.035f);
+            float by = cy + radius * (BUBBLE_Y[i] - (0.04f + voice * 0.08f)
+                    * (0.5f + 0.5f * (float) Math.sin(phase + i)));
+            float bubbleRadius = dp(1.6f + (i * 0.45f) + voice * 1.1f);
+            canvas.drawCircle(bx, by, bubbleRadius, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(0.75f));
+            paint.setColor(alpha(0xFFFFFFFF, 95));
+            canvas.drawCircle(bx, by, bubbleRadius, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(alpha(0xFFFFFFFF, 78 + (int) (voice * 72)));
+        }
+        canvas.restore();
+
         // Rainbow ring: rotates and expands subtly with incoming speech.
         canvas.save();
         canvas.rotate(rotation * 0.42f, cx, cy);
@@ -188,16 +254,16 @@ public class NidaOrbView extends View {
         paint.setShader(null);
 
         // Curved water reflection.
-        Path reflection = new Path();
-        reflection.moveTo(cx - radius * 0.56f, cy - radius * 0.31f);
-        reflection.cubicTo(cx - radius * 0.42f, cy - radius * 0.88f,
+        reflectionPath.reset();
+        reflectionPath.moveTo(cx - radius * 0.56f, cy - radius * 0.31f);
+        reflectionPath.cubicTo(cx - radius * 0.42f, cy - radius * 0.88f,
                 cx + radius * 0.16f, cy - radius * 0.91f,
                 cx + radius * 0.47f, cy - radius * 0.45f);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeWidth(dp(2.6f));
         paint.setColor(0xAFFFFFFF);
-        canvas.drawPath(reflection, paint);
+        canvas.drawPath(reflectionPath, paint);
 
         // Small moving bubbles / specular dots.
         paint.setStyle(Paint.Style.FILL);

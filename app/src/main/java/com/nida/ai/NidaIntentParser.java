@@ -34,7 +34,8 @@ public final class NidaIntentParser {
         String[] steps = text.split("(?i)\\s+(?:and then|then|after that|and)\\s+"
                 + "(?=(?:please )?(?:open|launch|start|switch to|take me to|bring up|go to|"
                 + "go back|go home|turn|volume|increase|decrease|mute|unmute|scroll|show|"
-                + "set|put|tap|click|press|type|search|read|take|capture|lock|unlock|silence))");
+                + "set|put|tap|click|press|type|search|read|take|capture|lock|unlock|silence|"
+                + "play|pause|resume|skip|next|previous))");
 
         for (String step : steps) {
             NidaIntent intent = parseOne(step.trim());
@@ -83,8 +84,21 @@ public final class NidaIntentParser {
         }
 
         // Audio.
-        Matcher volume = Pattern.compile("(?:(?:set|put) )?(?:the )?(?:media )?volume(?: level)?(?: to| at)? "
-                + "(\\d{1,3}|[a-z]+(?: [a-z]+)?) ?(?:percent|%)").matcher(text);
+        if (contains(text, "maximum volume", "max volume", "volume maximum",
+                "volume to maximum", "set volume to maximum", "set the volume to maximum",
+                "volume all the way up")) {
+            return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 100);
+        }
+        if (contains(text, "minimum volume", "min volume", "volume minimum",
+                "volume to minimum", "set volume to minimum", "set the volume to minimum",
+                "volume all the way down")) {
+            return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 0);
+        }
+        if (contains(text, "half volume", "volume halfway", "volume at half")) {
+            return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 50);
+        }
+        Matcher volume = Pattern.compile("(?:(?:set|put|make) )?(?:the )?(?:media )?volume(?: level)?(?: to| at| on)? "
+                + "(\\d{1,3}|[a-z]+(?: and)?(?: [a-z]+)*?)(?:\\s*(?:percent|%))?").matcher(text);
         if (volume.matches()) {
             int percent = parseSpokenNumber(volume.group(1));
             if (percent >= 0) return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", clamp(percent, 0, 100));
@@ -94,7 +108,22 @@ public final class NidaIntentParser {
         if (contains(text, "volume up", "turn up volume", "increase volume", "make it louder", "louder", "turn the volume up")) return new NidaIntent(NidaIntent.Type.VOLUME_UP);
         if (contains(text, "volume down", "turn down volume", "decrease volume", "make it quieter", "quieter", "turn the volume down")) return new NidaIntent(NidaIntent.Type.VOLUME_DOWN);
 
-        // System settings.
+        // Media transport controls. These use Android's standard media-key dispatch.
+        if (text.equals("pause") || contains(text, "pause media", "pause music", "pause audio", "pause playback")) {
+            return new NidaIntent(NidaIntent.Type.MEDIA_PAUSE);
+        }
+        if (text.equals("play") || contains(text, "play media", "play music", "resume media", "resume music",
+                "resume playback", "continue playback")) {
+            return new NidaIntent(NidaIntent.Type.MEDIA_PLAY);
+        }
+        if (text.equals("next") || contains(text, "next track", "next song", "skip track", "skip song")) {
+            return new NidaIntent(NidaIntent.Type.MEDIA_NEXT);
+        }
+        if (text.equals("previous") || contains(text, "previous track", "previous song", "last track")) {
+            return new NidaIntent(NidaIntent.Type.MEDIA_PREVIOUS);
+        }
+
+                // System settings.
         if (contains(text, "open wifi settings", "open wi fi settings", "wifi settings", "wi fi settings")) return new NidaIntent(NidaIntent.Type.OPEN_WIFI_SETTINGS);
         if (contains(text, "open bluetooth settings", "bluetooth settings")) return new NidaIntent(NidaIntent.Type.OPEN_BLUETOOTH_SETTINGS);
         if (contains(text, "open display settings", "display settings", "change brightness")) return new NidaIntent(NidaIntent.Type.OPEN_DISPLAY_SETTINGS);
@@ -107,10 +136,11 @@ public final class NidaIntentParser {
         if (contains(text, "battery", "battery level", "how much battery", "is my phone charging", "charging status")) return new NidaIntent(NidaIntent.Type.GET_BATTERY);
 
         // Alarm: use Android Clock's public intent; keep the user in control of final save.
-        Matcher alarm = Pattern.compile("(?:set|create) (?:an? )?alarm(?: for| at)? (?:at )?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?")
+        Matcher alarm = Pattern.compile("(?:set|create) (?:an? )?alarm(?: for| at)? (?:at )?"
+                + "(\\d{1,2}|[a-z]+(?: [a-z]+){0,2}?)(?::(\\d{2}))?\\s*(am|pm)?")
                 .matcher(text);
         if (alarm.find()) {
-            int h = Integer.parseInt(alarm.group(1));
+            int h = parseSpokenNumber(alarm.group(1));
             int m = alarm.group(2) == null ? 0 : Integer.parseInt(alarm.group(2));
             String suffix = alarm.group(3);
             if (suffix != null) {
@@ -122,8 +152,13 @@ public final class NidaIntentParser {
             }
         }
 
-        // Timer.
-        Matcher timer = Pattern.compile("(?:set )?(?:a )?timer(?: for)? (\\d+|[a-z]+)\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)")
+        // Timer and countdown language, including compound spoken numbers.
+        if (contains(text, "set timer for half an hour", "timer for half an hour",
+                "countdown for half an hour", "set a timer for thirty minutes")) {
+            return new NidaIntent(NidaIntent.Type.SET_TIMER, "", 1800);
+        }
+        Matcher timer = Pattern.compile("(?:set )?(?:a )?(?:timer|countdown)(?: for)? "
+                + "(\\d+|[a-z]+(?: [a-z]+){0,4})\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)")
                 .matcher(text);
         if (timer.find()) {
             int amount = parseSpokenNumber(timer.group(1));
@@ -144,6 +179,13 @@ public final class NidaIntentParser {
                     : text.startsWith("google ") ? text.substring(7).trim()
                     : text.substring(8).trim();
             if (!q.isEmpty()) return new NidaIntent(NidaIntent.Type.SEARCH_WEB, q);
+        }
+
+        // "Play YouTube/Spotify" is commonly used to mean opening that app;
+        // reserve play/pause media intents for explicit playback wording.
+        if (text.startsWith("play ") && !text.equals("play media") && !text.equals("play music")) {
+            String target = text.substring(5).trim();
+            if (!target.isEmpty()) return new NidaIntent(NidaIntent.Type.OPEN_APP, alias(target));
         }
 
         // Open an app. Requiring an action verb prevents arbitrary sentences being treated as app names.
@@ -189,7 +231,8 @@ public final class NidaIntentParser {
     }
 
     private static boolean isRepeat(String text) {
-        return contains(text, "repeat that", "do it again", "repeat last command")
+        return contains(text, "repeat that", "do it again", "repeat last command",
+                "repeat that action", "same thing again")
                 || text.equals("again");
     }
 
@@ -204,10 +247,7 @@ public final class NidaIntentParser {
     }
 
     private static String normalize(String value) {
-        return NidaSpeechText.normalize(value == null ? "" : value).toLowerCase(Locale.US)
-                .replace("you tube", "youtube")
-                .replace("what's app", "whatsapp")
-                .replaceAll("\\s+", " ").trim();
+        return NidaLanguageUnderstanding.normalize(value);
     }
 
     private static boolean contains(String text, String... phrases) {
@@ -215,46 +255,59 @@ public final class NidaIntentParser {
         return false;
     }
 
-    private static int parseSpokenNumber(String raw) {
+    static int parseSpokenNumber(String raw) {
         if (raw == null) return -1;
-        String value = raw.trim().toLowerCase(Locale.US);
+        String value = raw.trim().toLowerCase(Locale.US)
+                .replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
+        if (value.isEmpty()) return -1;
         try { return Integer.parseInt(value); } catch (NumberFormatException ignored) { }
+
         int total = 0;
-        for (String part : value.split("\\s+")) {
+        int current = 0;
+        for (String part : value.split(" ")) {
+            if (part.equals("and")) continue;
             switch (part) {
                 case "zero": break;
-                case "one": total += 1; break;
-                case "two": total += 2; break;
-                case "three": total += 3; break;
-                case "four": total += 4; break;
-                case "five": total += 5; break;
-                case "six": total += 6; break;
-                case "seven": total += 7; break;
-                case "eight": total += 8; break;
-                case "nine": total += 9; break;
-                case "ten": total += 10; break;
-                case "eleven": total += 11; break;
-                case "twelve": total += 12; break;
-                case "thirteen": total += 13; break;
-                case "fourteen": total += 14; break;
-                case "fifteen": total += 15; break;
-                case "sixteen": total += 16; break;
-                case "seventeen": total += 17; break;
-                case "eighteen": total += 18; break;
-                case "nineteen": total += 19; break;
-                case "twenty": total += 20; break;
-                case "thirty": total += 30; break;
-                case "forty": total += 40; break;
-                case "fifty": total += 50; break;
-                case "sixty": total += 60; break;
-                case "seventy": total += 70; break;
-                case "eighty": total += 80; break;
-                case "ninety": total += 90; break;
-                case "hundred": total += 100; break;
+                case "one": current += 1; break;
+                case "two": current += 2; break;
+                case "three": current += 3; break;
+                case "four": current += 4; break;
+                case "five": current += 5; break;
+                case "six": current += 6; break;
+                case "seven": current += 7; break;
+                case "eight": current += 8; break;
+                case "nine": current += 9; break;
+                case "ten": current += 10; break;
+                case "eleven": current += 11; break;
+                case "twelve": current += 12; break;
+                case "thirteen": current += 13; break;
+                case "fourteen": current += 14; break;
+                case "fifteen": current += 15; break;
+                case "sixteen": current += 16; break;
+                case "seventeen": current += 17; break;
+                case "eighteen": current += 18; break;
+                case "nineteen": current += 19; break;
+                case "twenty": current += 20; break;
+                case "thirty": current += 30; break;
+                case "forty": current += 40; break;
+                case "fifty": current += 50; break;
+                case "sixty": current += 60; break;
+                case "seventy": current += 70; break;
+                case "eighty": current += 80; break;
+                case "ninety": current += 90; break;
+                case "hundred":
+                    current = Math.max(1, current) * 100;
+                    break;
+                case "thousand":
+                    total += Math.max(1, current) * 1000;
+                    current = 0;
+                    break;
                 default: return -1;
             }
         }
-        return total;
+        long result = (long) total + current;
+        return result > Integer.MAX_VALUE ? -1 : (int) result;
     }
 
     private static int clamp(int value, int min, int max) {
