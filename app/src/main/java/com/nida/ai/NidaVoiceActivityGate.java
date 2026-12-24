@@ -27,17 +27,23 @@ public final class NidaVoiceActivityGate {
             energy += sample * sample;
         }
         float rms = (float) Math.sqrt(energy / size);
+        return shouldFeedRecognizer(rms, nowMs);
+    }
+
+    /** Reuse RMS already computed by the microphone loop to avoid a second PCM scan. */
+    public synchronized boolean shouldFeedRecognizer(float rms, long nowMs) {
+        float level = Math.max(0f, rms);
         float threshold = Math.max(MIN_THRESHOLD,
                 Math.min(MAX_THRESHOLD, noiseFloor * NOISE_MULTIPLIER + NOISE_OFFSET));
 
-        if (rms >= threshold) {
+        if (level >= threshold) {
             lastSpeechAtMs = nowMs;
             return true;
         }
 
         // Update the ambient estimate only after the previous speech tail ended.
         if (lastSpeechAtMs < 0L || nowMs - lastSpeechAtMs > SILENCE_TAIL_MS) {
-            noiseFloor = clamp(noiseFloor * 0.94f + rms * 0.06f, 0.0005f, 0.010f);
+            noiseFloor = clamp(noiseFloor * 0.94f + level * 0.06f, 0.0005f, 0.010f);
             return false;
         }
 
