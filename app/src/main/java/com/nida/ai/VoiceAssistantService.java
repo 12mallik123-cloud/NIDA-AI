@@ -49,6 +49,8 @@ public class VoiceAssistantService extends Service {
     public static final String ACTION_START = "com.nida.ai.action.START";
     public static final String ACTION_STOP = "com.nida.ai.action.STOP";
     public static final String ACTION_TALK = "com.nida.ai.action.TALK";
+    public static final String ACTION_COMMAND = "com.nida.ai.action.COMMAND";
+    public static final String EXTRA_COMMAND = "command";
     public static final String PREFS = "nida_assistant_state";
 
     private static final String CHANNEL_ID = "nida_voice_channel";
@@ -110,6 +112,24 @@ public class VoiceAssistantService extends Service {
 
         if (ACTION_TALK.equals(action)) {
             armManualCommand();
+            return START_NOT_STICKY;
+        }
+
+        if (ACTION_COMMAND.equals(action)) {
+            if (!active) {
+                saveDiagnostic("Start NIDA before using a quick command.");
+                return START_NOT_STICKY;
+            }
+            String command = intent == null ? "" : intent.getStringExtra(EXTRA_COMMAND);
+            if (command == null || command.trim().isEmpty()) return START_NOT_STICKY;
+            setOrbState(NidaOrbView.WORKING);
+            String result = NidaCommandEngine.execute(getApplicationContext(), command);
+            saveDiagnostic("Quick action: " + command + "\\nResult: " + result);
+            updateNotification(shorten(result));
+            speak(result);
+            handler.postDelayed(() -> {
+                if (active) setOrbState(NidaOrbView.READY);
+            }, 1500L);
             return START_NOT_STICKY;
         }
 
