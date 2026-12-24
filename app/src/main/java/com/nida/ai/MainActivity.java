@@ -159,11 +159,11 @@ public class MainActivity extends Activity {
         LinearLayout talkCard = card();
         talkCard.addView(text("HOW TO USE", 11, 0xFF8FB4FF, true), full());
         gap(talkCard, 8);
-        talkCard.addView(text("1. Enable the assistant.\n2. Leave NIDA and open any app.\n3. Tap the floating N bubble.\n4. Wait for the listening color, then speak.\n5. NIDA performs the command and says the result.",
+        talkCard.addView(text("1. Enable the assistant while NIDA is open.\n2. Leave NIDA and open any app.\n3. Say “Hey NIDA, open WhatsApp”.\n4. NIDA recognizes your voice locally and performs the command.\n5. It speaks the result. You do not need to tap the bubble for each command.",
                 13, 0xFFD6E0F2, false), full());
         gap(talkCard, 10);
         TextView examples = text(
-                "“Open WhatsApp”\n“Set volume to 40 percent”\n“Go back”\n“Scroll down”\n“Open Settings”\n“Open YouTube then volume down”",
+                "“Hey NIDA, open WhatsApp”\n“Hey NIDA, set volume to 40 percent”\n“Hey NIDA, go back”\n“Hey NIDA, scroll down”\n“Hey NIDA, open Settings”\n“Hey NIDA, open YouTube then volume down”",
                 13, 0xFF9FB3D4, false);
         examples.setLineSpacing(dp(5), 1f);
         talkCard.addView(examples, full());
@@ -239,7 +239,7 @@ public class MainActivity extends Activity {
 
         gap(page, 16);
         TextView privacy = text(
-                "VOICE PRIVACY\nThe microphone is activated only when you tap the floating N bubble or Talk in the notification. NIDA does not listen continuously in this version. Android's speech service may use the internet depending on the voice service installed on your phone. A visible notification stays while the assistant is enabled.",
+                "VOICE PRIVACY\nAfter you press Enable, NIDA continuously listens for the wake phrase using the bundled Vosk English model on this phone. Audio is processed locally; this speech engine does not upload recordings to an online recognition provider. Android keeps the microphone foreground service and its notification visible. Stop NIDA when you no longer need it. Continuous listening and the CPU wake lock use battery.",
                 11, 0xFF8295B4, false);
         privacy.setLineSpacing(dp(3), 1f);
         page.addView(privacy, full());
