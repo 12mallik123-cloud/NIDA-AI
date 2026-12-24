@@ -38,7 +38,7 @@ import java.io.IOException;
 import java.util.Locale;
 
 /**
- * Always-on, locally processed English voice assistant.
+ * Local English voice assistant with a tolerant wake phrase.
  *
  * The user explicitly starts this microphone foreground service while NIDA
  * is visible. Android keeps a persistent notification while Vosk listens.
@@ -192,7 +192,7 @@ public class VoiceAssistantService extends Service {
             String[] assets = getAssets().list("model-en-us");
             if (assets == null || assets.length == 0) {
                 modelLoading = false;
-                reportError("Offline speech model is missing from this APK. Reinstall the full NIDA 0.4.0 build.");
+                reportError("Offline speech model is missing from this APK. Reinstall the full NIDA 0.5.0 build.");
                 return;
             }
 
