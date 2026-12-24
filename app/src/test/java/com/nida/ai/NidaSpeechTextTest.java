@@ -70,4 +70,23 @@ public class NidaSpeechTextTest {
         assertEquals("open whatsapp", NidaSpeechText.normalize("Open what's app"));
         assertEquals("open facebook", NidaSpeechText.normalize("Open face book"));
     }
+
+    @Test
+    public void stripsMisspelledWakePrefixAfterKwsHasConfirmedWake() {
+        assertEquals("open youtube",
+                NidaSpeechText.stripProbableWakePrefix("Hey Naida, open YouTube"));
+    }
+
+    @Test
+    public void stripsWakePrefixBeforeVolumeCommandAfterKwsWake() {
+        assertEquals("volume up",
+                NidaSpeechText.stripProbableWakePrefix("Hi Nadia, volume up"));
+    }
+
+    @Test
+    public void doesNotStripNormalCommandWhenNoWakeTokensExist() {
+        assertEquals("open whatsapp",
+                NidaSpeechText.stripProbableWakePrefix("open WhatsApp"));
+    }
+
 }
