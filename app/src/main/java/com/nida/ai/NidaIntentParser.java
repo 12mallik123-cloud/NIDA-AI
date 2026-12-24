@@ -94,7 +94,7 @@ public final class NidaIntentParser {
             return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", 50);
         }
         Matcher volume = Pattern.compile("(?:(?:set|put|make) )?(?:the )?(?:media )?volume(?: level)?(?: to| at| on)? "
-                + "(\\d{1,3}|[a-z]+(?: and)?(?: [a-z]+)*) ?(?:percent|%)?").matcher(text);
+                + "(\\d{1,3}|[a-z]+(?: and)?(?: [a-z]+)*?)(?:\\s*(?:percent|%))?").matcher(text);
         if (volume.matches()) {
             int percent = parseSpokenNumber(volume.group(1));
             if (percent >= 0) return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", clamp(percent, 0, 100));
