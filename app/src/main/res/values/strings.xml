@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">NIDA AI</string>
+    <string name="accessibility_service_description">Allows NIDA to perform requested system navigation and scrolling actions. It does not read screen content.</string>
 </resources>
