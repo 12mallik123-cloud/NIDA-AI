@@ -74,7 +74,7 @@ public class NidaSpeechTextTest {
     @Test
     public void stripsMisspelledWakePrefixAfterKwsHasConfirmedWake() {
         assertEquals("open youtube",
-                NidaSpeechText.stripProbableWakePrefix("Hey Naida, open YouTube"));
+                NidaSpeechText.stripProbableWakePrefix("Hey Nadia, open YouTube"));
     }
 
     @Test
