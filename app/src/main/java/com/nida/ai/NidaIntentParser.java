@@ -83,8 +83,8 @@ public final class NidaIntentParser {
         }
 
         // Audio.
-        Matcher volume = Pattern.compile("(?:(?:set|put) )?(?:the )?(?:media )?volume(?: level)?(?: to| at)? "
-                + "(\\d{1,3}|[a-z]+(?: [a-z]+)?) ?(?:percent|%)").matcher(text);
+        Matcher volume = Pattern.compile("(?:(?:set|put|make) )?(?:the )?(?:media )?volume(?: level)?(?: to| at| on)? "
+                + "(\\d{1,3}|[a-z]+(?: and)?(?: [a-z]+)*) ?(?:percent|%)?").matcher(text);
         if (volume.matches()) {
             int percent = parseSpokenNumber(volume.group(1));
             if (percent >= 0) return new NidaIntent(NidaIntent.Type.VOLUME_SET, "", clamp(percent, 0, 100));
@@ -94,7 +94,22 @@ public final class NidaIntentParser {
         if (contains(text, "volume up", "turn up volume", "increase volume", "make it louder", "louder", "turn the volume up")) return new NidaIntent(NidaIntent.Type.VOLUME_UP);
         if (contains(text, "volume down", "turn down volume", "decrease volume", "make it quieter", "quieter", "turn the volume down")) return new NidaIntent(NidaIntent.Type.VOLUME_DOWN);
 
-        // System settings.
+        // Media transport controls. These use Android's standard media-key dispatch.
+        if (contains(text, "pause media", "pause music", "pause audio", "pause playback", "pause")) {
+            return new NidaIntent(NidaIntent.Type.MEDIA_PAUSE);
+        }
+        if (contains(text, "play media", "play music", "resume media", "resume music",
+                "resume playback", "continue playback", "play")) {
+            return new NidaIntent(NidaIntent.Type.MEDIA_PLAY);
+        }
+        if (contains(text, "next track", "next song", "skip track", "skip song", "next")) {
+            return new NidaIntent(NidaIntent.Type.MEDIA_NEXT);
+        }
+        if (contains(text, "previous track", "previous song", "last track", "previous")) {
+            return new NidaIntent(NidaIntent.Type.MEDIA_PREVIOUS);
+        }
+
+                // System settings.
         if (contains(text, "open wifi settings", "open wi fi settings", "wifi settings", "wi fi settings")) return new NidaIntent(NidaIntent.Type.OPEN_WIFI_SETTINGS);
         if (contains(text, "open bluetooth settings", "bluetooth settings")) return new NidaIntent(NidaIntent.Type.OPEN_BLUETOOTH_SETTINGS);
         if (contains(text, "open display settings", "display settings", "change brightness")) return new NidaIntent(NidaIntent.Type.OPEN_DISPLAY_SETTINGS);
@@ -204,10 +219,7 @@ public final class NidaIntentParser {
     }
 
     private static String normalize(String value) {
-        return NidaSpeechText.normalize(value == null ? "" : value).toLowerCase(Locale.US)
-                .replace("you tube", "youtube")
-                .replace("what's app", "whatsapp")
-                .replaceAll("\\s+", " ").trim();
+        return NidaLanguageUnderstanding.normalize(value);
     }
 
     private static boolean contains(String text, String... phrases) {
@@ -215,46 +227,59 @@ public final class NidaIntentParser {
         return false;
     }
 
-    private static int parseSpokenNumber(String raw) {
+    static int parseSpokenNumber(String raw) {
         if (raw == null) return -1;
-        String value = raw.trim().toLowerCase(Locale.US);
+        String value = raw.trim().toLowerCase(Locale.US)
+                .replaceAll("[^a-z0-9 ]", " ")
+                .replaceAll("\\s+", " ").trim();
+        if (value.isEmpty()) return -1;
         try { return Integer.parseInt(value); } catch (NumberFormatException ignored) { }
+
         int total = 0;
-        for (String part : value.split("\\s+")) {
+        int current = 0;
+        for (String part : value.split(" ")) {
+            if (part.equals("and")) continue;
             switch (part) {
                 case "zero": break;
-                case "one": total += 1; break;
-                case "two": total += 2; break;
-                case "three": total += 3; break;
-                case "four": total += 4; break;
-                case "five": total += 5; break;
-                case "six": total += 6; break;
-                case "seven": total += 7; break;
-                case "eight": total += 8; break;
-                case "nine": total += 9; break;
-                case "ten": total += 10; break;
-                case "eleven": total += 11; break;
-                case "twelve": total += 12; break;
-                case "thirteen": total += 13; break;
-                case "fourteen": total += 14; break;
-                case "fifteen": total += 15; break;
-                case "sixteen": total += 16; break;
-                case "seventeen": total += 17; break;
-                case "eighteen": total += 18; break;
-                case "nineteen": total += 19; break;
-                case "twenty": total += 20; break;
-                case "thirty": total += 30; break;
-                case "forty": total += 40; break;
-                case "fifty": total += 50; break;
-                case "sixty": total += 60; break;
-                case "seventy": total += 70; break;
-                case "eighty": total += 80; break;
-                case "ninety": total += 90; break;
-                case "hundred": total += 100; break;
+                case "one": current += 1; break;
+                case "two": current += 2; break;
+                case "three": current += 3; break;
+                case "four": current += 4; break;
+                case "five": current += 5; break;
+                case "six": current += 6; break;
+                case "seven": current += 7; break;
+                case "eight": current += 8; break;
+                case "nine": current += 9; break;
+                case "ten": current += 10; break;
+                case "eleven": current += 11; break;
+                case "twelve": current += 12; break;
+                case "thirteen": current += 13; break;
+                case "fourteen": current += 14; break;
+                case "fifteen": current += 15; break;
+                case "sixteen": current += 16; break;
+                case "seventeen": current += 17; break;
+                case "eighteen": current += 18; break;
+                case "nineteen": current += 19; break;
+                case "twenty": current += 20; break;
+                case "thirty": current += 30; break;
+                case "forty": current += 40; break;
+                case "fifty": current += 50; break;
+                case "sixty": current += 60; break;
+                case "seventy": current += 70; break;
+                case "eighty": current += 80; break;
+                case "ninety": current += 90; break;
+                case "hundred":
+                    current = Math.max(1, current) * 100;
+                    break;
+                case "thousand":
+                    total += Math.max(1, current) * 1000;
+                    current = 0;
+                    break;
                 default: return -1;
             }
         }
-        return total;
+        long result = (long) total + current;
+        return result > Integer.MAX_VALUE ? -1 : (int) result;
     }
 
     private static int clamp(int value, int min, int max) {
