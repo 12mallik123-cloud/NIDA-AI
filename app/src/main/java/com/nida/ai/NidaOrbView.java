@@ -28,7 +28,7 @@ public class NidaOrbView extends View {
         super(context);
         density = getResources().getDisplayMetrics().density;
         setLayerType(View.LAYER_TYPE_SOFTWARE, null);
-        setContentDescription("NIDA assistant. Tap to speak. Drag to move.");
+        setContentDescription("NIDA is listening for Hey NIDA. Tap to manually arm a command. Drag to move.");
         animator = ValueAnimator.ofFloat(0f, 1f);
         animator.setDuration(1500);
         animator.setRepeatCount(ValueAnimator.INFINITE);
@@ -44,10 +44,10 @@ public class NidaOrbView extends View {
     public void setState(int next) {
         state = next;
         switch (state) {
-            case LISTENING: setContentDescription("NIDA is listening. Tap to cancel."); break;
+            case LISTENING: setContentDescription("NIDA is listening for your command."); break;
             case WORKING: setContentDescription("NIDA is processing your command."); break;
             case ERROR: setContentDescription("NIDA encountered an error. Tap to try again."); break;
-            default: setContentDescription("NIDA assistant is ready. Tap to speak. Drag to move.");
+            default: setContentDescription("NIDA is ready and listening for Hey NIDA. Drag to move.");
         }
         invalidate();
     }
