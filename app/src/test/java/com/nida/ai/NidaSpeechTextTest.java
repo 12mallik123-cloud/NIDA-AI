@@ -89,4 +89,16 @@ public class NidaSpeechTextTest {
                 NidaSpeechText.stripProbableWakePrefix("open WhatsApp"));
     }
 
+    @Test
+    public void recoversMediaActionAfterKwsWakeAndAsrNameError() {
+        assertEquals("pause the music",
+                NidaSpeechText.stripProbableWakePrefix("Hey Nadia, pause the music"));
+    }
+
+    @Test
+    public void recoversNextTrackCommandAfterKwsWake() {
+        assertEquals("next track",
+                NidaSpeechText.stripProbableWakePrefix("Hi Nadia, next track"));
+    }
+
 }
