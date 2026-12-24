@@ -75,6 +75,7 @@ public class VoiceAssistantService extends Service {
     private Thread audioThread;
     private TextToSpeech textToSpeech;
     private PowerManager.WakeLock wakeLock;
+    private final NidaVoiceActivityGate voiceActivityGate = new NidaVoiceActivityGate();
 
     private boolean active = false;
     private boolean modelLoading = false;
@@ -297,6 +298,7 @@ public class VoiceAssistantService extends Service {
         }
 
         int bufferBytes = Math.max(minimum * 2, 6400); // about 200 ms at 16 kHz mono PCM
+        voiceActivityGate.reset();
         AudioRecord record = null;
 
         try {
@@ -362,23 +364,30 @@ public class VoiceAssistantService extends Service {
                                 if (active && orb != null) orb.setAudioLevel(visualLevel);
                             });
 
-                            boolean utteranceComplete = activeRecognizer.acceptWaveForm(pcm, count);
-                            if (utteranceComplete) {
-                                String finalText = activeRecognizer.getResult();
-                                if (finalText != null && !finalText.trim().isEmpty()) {
-                                    handler.post(() -> {
-                                        if (active) handleVoskResult(finalText);
-                                    });
-                                }
-                                lastPartial = "";
-                            } else {
-                                String partial = activeRecognizer.getPartialResult();
-                                if (partial != null && !partial.equals(lastPartial)) {
-                                    lastPartial = partial;
-                                    final String partialCopy = partial;
-                                    handler.post(() -> {
-                                        if (active) handleVoskPartial(partialCopy);
-                                    });
+                            // Keep keyword spotting hot for every frame, but send
+                            // long silence only through its short endpointer tail to Vosk.
+                            // This reduces repeated full-ASR work while keeping utterance
+                            // boundaries and quiet command endings intact.
+                            if (voiceActivityGate.shouldFeedRecognizer(
+                                    pcm, count, SystemClock.elapsedRealtime())) {
+                                boolean utteranceComplete = activeRecognizer.acceptWaveForm(pcm, count);
+                                if (utteranceComplete) {
+                                    String finalText = activeRecognizer.getResult();
+                                    if (finalText != null && !finalText.trim().isEmpty()) {
+                                        handler.post(() -> {
+                                            if (active) handleVoskResult(finalText);
+                                        });
+                                    }
+                                    lastPartial = "";
+                                } else {
+                                    String partial = activeRecognizer.getPartialResult();
+                                    if (partial != null && !partial.equals(lastPartial)) {
+                                        lastPartial = partial;
+                                        final String partialCopy = partial;
+                                        handler.post(() -> {
+                                            if (active) handleVoskPartial(partialCopy);
+                                        });
+                                    }
                                 }
                             }
                         } else if (count == AudioRecord.ERROR_DEAD_OBJECT
