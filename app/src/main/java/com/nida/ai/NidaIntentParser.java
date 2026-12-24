@@ -34,7 +34,8 @@ public final class NidaIntentParser {
         String[] steps = text.split("(?i)\\s+(?:and then|then|after that|and)\\s+"
                 + "(?=(?:please )?(?:open|launch|start|switch to|take me to|bring up|go to|"
                 + "go back|go home|turn|volume|increase|decrease|mute|unmute|scroll|show|"
-                + "set|put|tap|click|press|type|search|read|take|capture|lock|unlock|silence))");
+                + "set|put|tap|click|press|type|search|read|take|capture|lock|unlock|silence|"
+                + "play|pause|resume|skip|next|previous))");
 
         for (String step : steps) {
             NidaIntent intent = parseOne(step.trim());
@@ -137,8 +138,13 @@ public final class NidaIntentParser {
             }
         }
 
-        // Timer.
-        Matcher timer = Pattern.compile("(?:set )?(?:a )?timer(?: for)? (\\d+|[a-z]+)\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)")
+        // Timer and countdown language, including compound spoken numbers.
+        if (contains(text, "set timer for half an hour", "timer for half an hour",
+                "countdown for half an hour", "set a timer for thirty minutes")) {
+            return new NidaIntent(NidaIntent.Type.SET_TIMER, "", 1800);
+        }
+        Matcher timer = Pattern.compile("(?:set )?(?:a )?(?:timer|countdown)(?: for)? "
+                + "(\\d+|[a-z]+(?: [a-z]+){0,4})\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)")
                 .matcher(text);
         if (timer.find()) {
             int amount = parseSpokenNumber(timer.group(1));
@@ -204,7 +210,8 @@ public final class NidaIntentParser {
     }
 
     private static boolean isRepeat(String text) {
-        return contains(text, "repeat that", "do it again", "repeat last command")
+        return contains(text, "repeat that", "do it again", "repeat last command",
+                "repeat that action", "same thing again")
                 || text.equals("again");
     }
 
