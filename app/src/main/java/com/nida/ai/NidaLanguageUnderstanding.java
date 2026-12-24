@@ -25,6 +25,19 @@ public final class NidaLanguageUnderstanding {
                 .trim();
         if (text.isEmpty()) return text;
 
+        // Remove a leading courtesy phrase before matching command synonyms.
+        String[] leadingFillers = {
+                "could you please ", "can you please ", "would you please ",
+                "could you ", "can you ", "would you ", "please ", "kindly ",
+                "hey can you ", "i want you to "
+        };
+        for (String filler : leadingFillers) {
+            if (text.startsWith(filler)) {
+                text = text.substring(filler.length()).trim();
+                break;
+            }
+        }
+
         // Normalize compound words that ASR commonly splits or misspells.
         text = text.replaceAll("\\bwi fi\\b", "wifi")
                 .replaceAll("\\bblue tooth\\b", "bluetooth")
