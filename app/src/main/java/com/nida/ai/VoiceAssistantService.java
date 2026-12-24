@@ -368,8 +368,7 @@ public class VoiceAssistantService extends Service {
                             // long silence only through its short endpointer tail to Vosk.
                             // This reduces repeated full-ASR work while keeping utterance
                             // boundaries and quiet command endings intact.
-                            if (voiceActivityGate.shouldFeedRecognizer(
-                                    pcm, count, SystemClock.elapsedRealtime())) {
+                            if (voiceActivityGate.shouldFeedRecognizer(rms, SystemClock.elapsedRealtime())) {
                                 boolean utteranceComplete = activeRecognizer.acceptWaveForm(pcm, count);
                                 if (utteranceComplete) {
                                     String finalText = activeRecognizer.getResult();
