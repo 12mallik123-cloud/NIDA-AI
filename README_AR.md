@@ -1,93 +1,57 @@
-# NIDA AI — الإصدار 0.2.0
+# NIDA AI — الإصدار 0.2.1 (Voice reliability fix)
 
-مساعد صوتي لهواتف Android، جرى تطويره ليعمل أثناء انتقال المستخدم بين التطبيقات.
+## ما الذي تم إصلاحه؟
 
-## ما الجديد في 0.2.0؟
+- يستخدم NIDA الآن مزود التعرف الصوتي الافتراضي الذي يختاره Android بدلاً من فرض محرك on-device قد لا يحتوي على نموذج en-US.
+- لم يعد التطبيق يخفي أخطاء SpeechRecognizer؛ ستظهر أسباب مثل عدم وجود كلام، انقطاع الشبكة، رفض الميكروفون أو انشغال خدمة التعرف في إشعار NIDA.
+- يحفظ التطبيق آخر نص تم التعرف عليه ونتيجة الأمر في قسم Voice Diagnostics.
+- إذا سمع NIDA كلاماً دون عبارة التنبيه، سيعرض ما سمعه ويطلب عبارة “Hey NIDA” بدلاً من تجاهل الصوت بصمت.
+- أضيفت إرشادات داخل التطبيق لفتح App info ثم Allow restricted settings.
+- أضيفت طريقة مباشرة لفتح صفحة معلومات NIDA.
 
-- واجهة جديدة باللغة الإنجليزية بتصميم أبسط.
-- أوامر صوتية باللغة الإنجليزية (en-US).
-- خدمة ميكروفون foreground مستمرة بعد مغادرة واجهة NIDA، مع إشعار دائم وزر إيقاف.
-- عبارة تنبيه لتقليل تنفيذ الأوامر بالخطأ: **Hey NIDA**.
-- محرك أوامر محلي محدد لا يحتاج إلى مفتاح API مدفوع.
-- فتح التطبيقات المثبتة بالاسم.
-- التحكم بمستوى صوت الوسائط: رفع، خفض، كتم، إلغاء الكتم وتحديد نسبة الصوت.
-- فتح إعدادات النظام وWi-Fi وBluetooth.
-- التحكم الاختياري عبر Accessibility: Back وHome وRecents والإشعارات والتمرير والقفل وطلب لقطة شاشة.
-- يمكن تنفيذ تسلسل قصير مثل: “Hey NIDA, open YouTube then volume down”.
+## إصلاح Accessibility على Android
 
-## تشغيل المساعد في الخلفية
+عند تثبيت APK من خارج متجر Google Play، قد يمنع Android تفعيل Accessibility حتى تسمح بالتقييدات يدوياً:
 
-1. افتح NIDA على هاتفك.
-2. اضغط **Start background listening** والتطبيق مفتوح على الشاشة.
-3. امنح إذن الميكروفون. وافق على الإشعارات حتى يظهر تنبيه الخدمة بشكل طبيعي.
-4. انتظر إشعار **NIDA AI is active**.
-5. يمكنك الآن الضغط على Home أو فتح تطبيق آخر. لا تحتاج إلى إبقاء شاشة NIDA مفتوحة.
-6. قل بوضوح: **Hey NIDA, open YouTube**.
-7. لإيقاف الاستماع، استخدم زر **Stop** في إشعار NIDA أو افتح التطبيق واضغط زر الإيقاف.
+1. افتح NIDA AI.
+2. اضغط **Open NIDA app info**.
+3. في صفحة App info، اضغط القائمة ⋮ أعلى الشاشة.
+4. اختر **Allow restricted settings** وأكد العملية.
+5. ارجع إلى Settings → Accessibility → Installed apps → NIDA AI.
+6. فعّل NIDA AI بعد مراجعة الصلاحية.
 
-على Android 14 والإصدارات الأحدث، يجب بدء خدمة الميكروفون بينما التطبيق ظاهر. هذا قيد أمني من Android؛ لا يستطيع تطبيق عادي بدء الاستماع من الخلفية من تلقاء نفسه.
+لا يستطيع التطبيق إزالة هذا الحظر برمجياً، فهذا قرار أمني من Android. صلاحية Accessibility حساسة؛ فعّلها فقط لأنك تثق في مصدر التطبيق وكوده. في هذا المشروع لا تطلب الخدمة قراءة محتوى الشاشة (canRetrieveWindowContent=false).
 
-## تفعيل التحكم في النظام
+## تشغيل التحكم الصوتي
 
-لبعض الأوامر مثل Back وHome والتمرير:
+1. افتح NIDA AI.
+2. اسمح بالميكروفون والإشعارات.
+3. اضغط **Start background listening** بينما التطبيق ظاهر.
+4. انتقل إلى أي تطبيق آخر.
+5. قل “Hey NIDA, open YouTube” أو “Hey NIDA, volume up”.
+6. افتح NIDA → Voice Diagnostics إذا لم ينفذ الأمر، واقرأ آخر نتيجة.
+7. أوقف المساعد من إشعار NIDA أو من داخل التطبيق.
 
-1. افتح NIDA واضغط **Set up Accessibility control**.
-2. من إعدادات Android، افتح خدمات التطبيقات المثبتة واختر NIDA.
-3. فعّل الخدمة بعد مراجعة وصف الصلاحية.
-4. ارجع إلى NIDA واترك الاستماع يعمل.
+على Android 14 وما بعده يجب بدء خدمة الميكروفون أثناء ظهور التطبيق للمستخدم. تبقى الخدمة نشطة بإشعار واضح. لا توجد طريقة مشروعة لتجاوز قيد النظام أو تشغيل ميكروفون مخفي.
 
-NIDA لا يطلب صلاحية قراءة محتوى الشاشة أو شجرة عناصر الواجهة. تستخدم الخدمة فقط أوامر النظام العامة والإيماءات التي طلبها المستخدم. بعض الوظائف الحساسة قد تختلف باختلاف إصدار One UI.
+## أوامر مدعومة
 
-## أمثلة الأوامر
+- Open WhatsApp / YouTube / Chrome / Maps / Instagram / Facebook / Telegram / TikTok
+- Volume up / Volume down / Mute / Unmute
+- Set volume to 40 percent
+- Go back / Go home / Show recent apps / Show notifications
+- Scroll down / Scroll up
+- Lock phone / Take screenshot
+- Open Wi-Fi settings / Open Bluetooth settings / Open Settings
+- Search for [query]
+- Stop listening
 
-- “Hey NIDA, open WhatsApp”
-- “Hey NIDA, open Google Maps”
-- “Hey NIDA, volume up”
-- “Hey NIDA, set volume to 40 percent”
-- “Hey NIDA, mute” / “Hey NIDA, unmute”
-- “Hey NIDA, go back”
-- “Hey NIDA, go home”
-- “Hey NIDA, show recent apps”
-- “Hey NIDA, show notifications”
-- “Hey NIDA, scroll down” / “Hey NIDA, scroll up”
-- “Hey NIDA, open Wi-Fi settings”
-- “Hey NIDA, search for weather in Hargeisa”
-- “Hey NIDA, stop listening”
+يمكن ربط حتى ثلاثة أوامر بكلمة then أو and then. محرك الأوامر في هذا الإصدار deterministic/offline-first ولا يمثل نموذج محادثة عاماً.
 
-تُنفذ الأوامر الإنجليزية المعروفة فقط في هذا الإصدار. محرك v0.2 هو محلل أوامر محلي حتمي، وليس نموذج محادثة كبيراً أو ذكاءً اصطناعياً عاماً.
+## ملاحظة عن SpeechRecognizer
 
-## ملاحظات مهمة عن الصوت والخصوصية
+واجهة Android SpeechRecognizer ليست مصممة للتعرف المستمر المفتوح طوال الوقت؛ إعادة فتح جلسات التعرف قد تستهلك البطارية والبيانات، ويعتمد السلوك على مزود Android الموجود على الهاتف. الإصدار الحالي يستخدم جلسات قصيرة متتابعة لتقليل فترات الصمت، ويعرض أخطاء المزود لتسهيل التشخيص. يمكن إضافة محرك wake-word/ASR محلي مخصص في إصدار لاحق بعد اختبار الأداء على Samsung A15.
 
-- لا يبدأ الاستماع إلا بعد أن تضغط زر التشغيل بنفسك.
-- أثناء تشغيله، تبقى خدمة الميكروفون في المقدمة مع إشعار ظاهر؛ لا يوجد تشغيل خفي.
-- يستخدم التطبيق التعرف الصوتي المتاح من Android مع تفضيل التعرف على الجهاز واللغة المحلية حين تتوفر. الخيار offline هو تفضيل وليس ضماناً؛ قد تستخدم خدمة التعرف في الهاتف اتصال الإنترنت إذا لم تتوفر حزمة صوت إنجليزية محلية.
-- أثناء تفعيل الخدمة، يعالج مزود التعرف الصوتي الصوت للتعرف على الكلام وفق إعداداته وسياسة الخصوصية الخاصة به.
-- أوقف المساعد من إشعاره عندما لا تحتاج إليه.
-- على هواتف Samsung قد تحتاج إلى ضبط بطارية NIDA على **Unrestricted** أو السماح بنشاط الخلفية لتقليل احتمالية إيقاف الخدمة بواسطة إدارة البطارية. قد تختلف أسماء الإعدادات حسب إصدار One UI.
-- لا يبدأ التطبيق تلقائياً بعد إعادة تشغيل الهاتف.
+## Build
 
-## حدود الإصدار
-
-- لا يوجد wake-word engine محلي مستقل؛ عبارة Hey NIDA تُستخرج من نتيجة خدمة SpeechRecognizer. لذلك تعتمد الدقة والاستمرارية على خدمة التعرف المثبتة.
-- لا ينفذ التطبيق نقرات عشوائية أو يقرأ محتوى الشاشة.
-- أوامر إرسال الرسائل، إجراء المكالمات، الدفع أو تأكيد العمليات داخل التطبيقات ليست مفعّلة.
-- دعم كل تطبيق أو صفحة إعدادات يختلف حسب إصدار Android وOne UI.
-
-## بناء APK عبر GitHub Actions
-
-كل Push إلى فرع `main` يشغّل البناء:
-
-1. افتح [Actions](https://github.com/12mallik123-cloud/NIDA-AI/actions).
-2. افتح أحدث تشغيل باسم **Android CI — Build APK**.
-3. تأكد من أن النتيجة **success**.
-4. من قسم **Artifacts** نزّل `NIDA-AI-debug-APK`.
-5. فك ملف ZIP وثبّت APK على الهاتف.
-
-## متطلبات البناء
-
-- JDK 17
-- Android SDK Platform 36
-- Android Gradle Plugin 8.13.2
-- Gradle 8.13
-
-لا يحتاج المشروع إلى مفتاح API أو اشتراك خادم.
+GitHub Actions builds a debug APK on every push to main. Open the latest successful run under Actions, download the NIDA-AI-debug-APK artifact ZIP, extract it, and install the APK.
