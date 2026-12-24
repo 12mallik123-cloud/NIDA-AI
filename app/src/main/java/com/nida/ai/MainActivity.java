@@ -538,7 +538,6 @@ public class MainActivity extends Activity {
         super.onResume();
         refresh();
         uiHandler.post(refreshTask);
-        if (pendingStart) continueSetup();
     }
 
     @Override
